@@ -52,6 +52,11 @@ func run(logger *slog.Logger, dryRun bool) error {
 		return err
 	}
 	defer func() { _ = queue.Close() }()
+	// This process owns the queue: jobs left running by a previous worker are
+	// claimable again.
+	if err := queue.RequeueRunning(context.Background()); err != nil {
+		return err
+	}
 
 	targets := make(map[string]*sync.S3Writer, len(cfg.Targets))
 	for name, target := range cfg.Targets {

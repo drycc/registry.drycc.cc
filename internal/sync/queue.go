@@ -95,8 +95,9 @@ type Queue struct {
 	writeMu sync.Mutex
 }
 
-// OpenQueue opens or creates the queue file and returns running rows to the
-// pending pool, since their owner is gone.
+// OpenQueue opens or creates the queue file. Callers that own the worker must
+// call RequeueRunning once at startup; a second process that only enqueues
+// (signpostd) must not, or it would release jobs the worker is running.
 func OpenQueue(path string) (*Queue, error) {
 	db, err := sql.Open("sqlite", dsn(path, false))
 	if err != nil {
@@ -107,12 +108,7 @@ func OpenQueue(path string) (*Queue, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create sync queue %s: %w", path, err)
 	}
-	q := &Queue{db: db, now: time.Now}
-	if err := q.RequeueRunning(context.Background()); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return q, nil
+	return &Queue{db: db, now: time.Now}, nil
 }
 
 // OpenQueueReadOnly opens an existing queue for inspection.

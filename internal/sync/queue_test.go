@@ -259,3 +259,29 @@ func TestPrioritiesMatchHTTPAPI(t *testing.T) {
 			httpapi.PriorityLow, httpapi.PriorityNormal, httpapi.PriorityHigh)
 	}
 }
+
+func TestOpenQueueDoesNotReleaseRunningJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	first, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := first.Enqueue(ctx, digestA, "drycc/app", "t1", PriorityNormal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Claim(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second process that only enqueues must not release the running job.
+	second, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = second.Close() }()
+	if jobs, err := second.Claim(ctx, 1); err != nil || len(jobs) != 0 {
+		t.Fatalf("second opener claimed %d jobs (err %v), want none", len(jobs), err)
+	}
+	_ = first.Close()
+}
