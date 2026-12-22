@@ -228,8 +228,10 @@ validated before it reaches a URL or a bucket name.
 | Mirror probe concurrency per mirror | 32 |
 | Redirect body | Fixed, small |
 
-All limits are configuration. A request exceeding a timeout fails as a probe
-failure and the breaker counts it.
+A request exceeding a timeout fails as a probe failure and the breaker counts
+it. Timeouts are configuration. The per-address `/token` rate is fixed at the
+documented 10 per second with a burst of 50; the routing file does not carry a
+limit block yet.
 
 ---
 
@@ -420,6 +422,8 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
   digest      TEXT    NOT NULL,
   repo        TEXT    NOT NULL,
   target      TEXT    NOT NULL,
+  kind        TEXT    NOT NULL DEFAULT 'blob',  -- blob | manifest
+  tag         TEXT    NOT NULL DEFAULT '',      -- set on tagged manifest jobs
   status      TEXT    NOT NULL DEFAULT 'pending',
   priority    INTEGER NOT NULL DEFAULT 1,
   attempts    INTEGER NOT NULL DEFAULT 0,
@@ -435,6 +439,9 @@ CREATE INDEX IF NOT EXISTS idx_ready
 
 `repo` is the repository path from the request, recorded when the job is
 enqueued so the worker can fetch the blob by digest without any further lookup.
+`kind` distinguishes a blob copy from a manifest backup, and `tag` carries the
+tag whose snapshot a manifest job writes. A manifest job for an index enqueues
+one job per child manifest; a job for an image manifest enqueues its blobs.
 
 - Enqueue is `INSERT ... ON CONFLICT (digest, target) DO NOTHING`.
 - Claim is a single transaction that marks rows running.
@@ -479,7 +486,9 @@ too, under the same prefix:
 ```
 
 Written on two paths: when a manifest `PUT` succeeds, and during reconciliation
-for every tag under the configured prefix. An index's child manifests are stored
+for every tag under the configured prefix. The `PUT` path does not write object
+storage itself: `signpostd` enqueues a manifest job and `syncd` performs the
+write, because `signpostd` must not be able to read a cloud credential. An index's child manifests are stored
 by digest as well, because they are manifests, not blobs.
 
 The same target list is used as for blobs: manifests and tag snapshots are
@@ -578,7 +587,9 @@ redirect targets as `rid`.
 
 Metrics: request counts by method, kind, rule, backend and status; probe counts
 and duration by backend; breaker state by backend; queue depth by status; sync
-bytes and duration by target.
+bytes and duration by target. `signpostd` serves them on `/metrics`, bound to the
+loopback peer. `syncd` has no public listener; it serves its own series only when
+`METRICS_ADDR` names a loopback address.
 
 Alerts: origin error ratio above one percent over five minutes; any breaker open
 for more than five minutes; any `dead` job; probe miss ratio above thirty

@@ -61,7 +61,26 @@ func NewMetrics() *Metrics {
 	}
 	registry.MustRegister(m.Requests, m.Probes, m.ProbeDuration, m.BreakerOpen,
 		m.QueueDepth, m.SyncBytes, m.SyncDuration)
+	for _, status := range []string{"pending", "running", "done", "dead"} {
+		m.QueueDepth.WithLabelValues(status).Set(0)
+	}
 	return m
+}
+
+// Predeclare creates zero-valued series for every backend, so probe, breaker
+// and sync series are visible before the first observation.
+func (m *Metrics) Predeclare(backends []string) {
+	if m == nil {
+		return
+	}
+	for _, backend := range backends {
+		for _, result := range []string{"present", "absent", "failed", "refused"} {
+			m.Probes.WithLabelValues(backend, result).Add(0)
+		}
+		m.BreakerOpen.WithLabelValues(backend).Set(0)
+		m.SyncBytes.WithLabelValues(backend).Add(0)
+		m.SyncDuration.WithLabelValues(backend).Observe(0)
+	}
 }
 
 // Handler serves the collectors in Prometheus exposition format.

@@ -3,12 +3,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"syscall"
+	"time"
 
 	"github.com/drycc/signpost/internal/config"
 	"github.com/drycc/signpost/internal/obs"
@@ -69,11 +72,14 @@ func run(logger *slog.Logger, dryRun bool) error {
 	// The sync worker follows the origin's redirect to the signed URL, so it
 	// uses a client that does not stop at the redirect.
 	followClient := &http.Client{Transport: origin.DefaultTransport()}
+	metrics := obs.NewMetrics()
+	metrics.Predeclare(sortedTargetNames(cfg.Targets))
 	worker := &sync.Worker{
 		Queue:             queue,
 		Targets:           targets,
 		Origin:            origin.New(originConfig, followClient),
 		Credential:        credentialFromEnv(),
+		Metrics:           metrics,
 		Log:               logger,
 		DryRun:            dryRun,
 		UploadConcurrency: cfg.Limits.UploadConcurrency,
@@ -92,6 +98,22 @@ func run(logger *slog.Logger, dryRun bool) error {
 	go worker.Run(ctx)
 	go reconciler.Run(ctx)
 
+	// syncd has no public listener. An operator who wants the sync series
+	// exposed sets METRICS_ADDR to a loopback address.
+	if metricsAddr := os.Getenv("METRICS_ADDR"); metricsAddr != "" {
+		metricsServer := &http.Server{
+			Addr:              metricsAddr,
+			Handler:           metrics.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		go func() {
+			if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Warn("metrics listener stopped", "error", err)
+			}
+		}()
+		defer func() { _ = metricsServer.Close() }()
+	}
+
 	logger.Info("sync worker started",
 		"path", path, "targets", len(targets), "queue", cfg.Queue.Path,
 		"concurrency", cfg.Limits.UploadConcurrency, "origin_qps", cfg.Limits.OriginQPS,
@@ -109,6 +131,15 @@ func run(logger *slog.Logger, dryRun bool) error {
 		return nil
 	}
 	return nil
+}
+
+func sortedTargetNames(targets map[string]config.Target) []string {
+	names := make([]string, 0, len(targets))
+	for name := range targets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // credentialFromEnv is the origin read credential. It is unset for anonymous

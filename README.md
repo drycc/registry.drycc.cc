@@ -30,7 +30,7 @@ cmd/signpostd/      Public entry: token passthrough, push proxy,
 cmd/syncd/            Copies blobs from the origin to mirrors
 cmd/signctl/          Operator CLI: validate, explain, sync-status, restore
 internal/             Implementation packages
-scripts/              GeoIP refresh and external check helpers
+scripts/              GeoIP refresh, restore drill and client matrix helpers
 configs/              Example configuration (no secrets)
 deploy/               Caddyfile, systemd units, integration compose file
 docs/                 Design specification and implementation plans
@@ -40,11 +40,14 @@ docs/                 Design specification and implementation plans
 
 ```sh
 make build                     # ./bin/{signpostd,syncd,signctl}
-make build-binary              # static binaries into _dist/ (linux/amd64, linux/arm64)
+make build-binary              # static binaries into _dist/
 make test                      # style and unit tests
 
 bin/signctl validate configs/routing.example.yaml
 bin/signctl explain 203.0.113.1 drycc/controller
+bin/signctl sync-status sha256:...        # queue rows for one digest
+bin/signctl list-backup --repo-prefix drycc/
+bin/signctl restore --to http://127.0.0.1:5000 --repo-prefix drycc/
 ```
 
 ## Deployment

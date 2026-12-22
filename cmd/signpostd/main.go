@@ -52,6 +52,7 @@ func run(logger *slog.Logger) error {
 		"path", path, "rules", len(cur.Rules), "groups", len(cur.Groups), "mirrors", len(cur.Mirrors))
 
 	metrics := obs.NewMetrics()
+	metrics.Predeclare(mirrorNames(cur))
 	health := selection.NewHealth(cur.Health.Failures, cur.Health.Recover)
 	opts := []httpapi.Option{
 		httpapi.WithHealth(health),
@@ -126,6 +127,16 @@ func run(logger *slog.Logger) error {
 			return srv.Shutdown(shutdownCtx)
 		}
 	}
+}
+
+// mirrorNames lists the mirrors in a stable order.
+func mirrorNames(cfg *config.Routing) []string {
+	names := make([]string, 0, len(cfg.Mirrors))
+	for name := range cfg.Mirrors {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // queueEnqueuer writes mirroring work into the sync queue. It carries no

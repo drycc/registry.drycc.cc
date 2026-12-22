@@ -253,6 +253,7 @@ description.
 | per-target variables named in `sync.yaml` | `syncd` | Credentials for targets with an `auth` block |
 | `AWS_*` | `syncd` | Default credential chain for targets without an `auth` block |
 | `GEOIP_COUNTRY_DB`, `GEOIP_ASN_DB` | `signpostd` | Override database paths from the routing file |
+| `METRICS_ADDR` | `syncd` | Optional loopback address for the sync metrics endpoint |
 
 ## Out of Scope
 

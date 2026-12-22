@@ -1,5 +1,9 @@
 GO ?= go
 BIN := bin
+GOOS ?= linux
+GOARCH ?= $(shell $(GO) env GOARCH)
+VERSION ?= dev
+LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: build build-binary test test-style test-unit test-integration test-restore test-clients test-external clean
 
@@ -11,10 +15,9 @@ build:
 
 build-binary:
 	@mkdir -p _dist
-	for arch in amd64 arm64; do \
-		for cmd in signpostd syncd signctl; do \
-			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -o _dist/$$cmd-linux-$$arch ./cmd/$$cmd || exit 1; \
-		done; \
+	@for cmd in signpostd syncd signctl; do \
+		CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath \
+			-ldflags '$(LDFLAGS)' -o _dist/$${cmd}_$(GOOS)_$(GOARCH) ./cmd/$$cmd || exit 1; \
 	done
 
 test-style:
