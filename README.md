@@ -1,4 +1,4 @@
-# distribution
+# signpost
 
 An OCI distribution index and redirector: it proxies the write path to an
 authoritative registry, serves manifests from it, and redirects
@@ -25,10 +25,10 @@ Drycc runs it as `registry.drycc.cc`. You can run it for your own hostname.
 ## Layout
 
 ```
-cmd/distributiond/      Public entry: token passthrough, push proxy,
+cmd/signpostd/      Public entry: token passthrough, push proxy,
                       manifest serving, blob redirect
 cmd/syncd/            Copies blobs from the origin to mirrors
-cmd/distctl/          Operator CLI: validate, explain, sync-status, restore
+cmd/signctl/          Operator CLI: validate, explain, sync-status, restore
 internal/             Implementation packages
 configs/              Example configuration (no secrets)
 deploy/               Caddyfile, systemd units, integration compose file
@@ -38,12 +38,12 @@ docs/                 Design specification and implementation plans
 ## Usage
 
 ```sh
-make build                     # ./bin/{distributiond,syncd,distctl}
+make build                     # ./bin/{signpostd,syncd,signctl}
 make build-binary              # static binaries into _dist/ (linux/amd64, linux/arm64)
 make test                      # style and unit tests
 
-bin/distctl validate configs/routing.example.yaml
-bin/distctl explain 203.0.113.1 drycc/controller
+bin/signctl validate configs/routing.example.yaml
+bin/signctl explain 203.0.113.1 drycc/controller
 ```
 
 ## Deployment
@@ -57,7 +57,7 @@ from the release binaries:
 
 ```sh
 make build-binary
-docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t distributiond:local .
+docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t signpostd:local .
 ```
 
 ## Design Invariants

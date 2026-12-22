@@ -1,4 +1,4 @@
-// Command distributiond is the public HTTP entry: token passthrough, push
+// Command signpostd is the public HTTP entry: token passthrough, push
 // proxy, manifest serving and blob redirect.
 package main
 
@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/drycc/distribution/internal/config"
-	"github.com/drycc/distribution/internal/httpapi"
-	"github.com/drycc/distribution/internal/obs"
+	"github.com/drycc/signpost/internal/config"
+	"github.com/drycc/signpost/internal/httpapi"
+	"github.com/drycc/signpost/internal/obs"
 )
 
 func main() {

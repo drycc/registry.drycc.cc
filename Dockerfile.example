@@ -2,13 +2,13 @@
 # The project does not publish a container image. Use this if you want one.
 #
 #   make build-binary
-#   docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t distributiond:local .
+#   docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t signpostd:local .
 #
 FROM gcr.io/distroless/static:nonroot
 ARG TARGETARCH=amd64
-COPY _dist/distributiond_linux_${TARGETARCH} /usr/local/bin/distributiond
+COPY _dist/signpostd_linux_${TARGETARCH} /usr/local/bin/signpostd
 COPY _dist/syncd_linux_${TARGETARCH} /usr/local/bin/syncd
-COPY _dist/distctl_linux_${TARGETARCH} /usr/local/bin/distctl
+COPY _dist/signctl_linux_${TARGETARCH} /usr/local/bin/signctl
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/distributiond"]
+ENTRYPOINT ["/usr/local/bin/signpostd"]

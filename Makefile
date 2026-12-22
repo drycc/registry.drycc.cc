@@ -5,14 +5,14 @@ BIN := bin
 
 build:
 	@mkdir -p $(BIN)
-	CGO_ENABLED=0 $(GO) build -o $(BIN)/distributiond ./cmd/distributiond
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/signpostd ./cmd/signpostd
 	CGO_ENABLED=0 $(GO) build -o $(BIN)/syncd ./cmd/syncd
-	CGO_ENABLED=0 $(GO) build -o $(BIN)/distctl ./cmd/distctl
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/signctl ./cmd/signctl
 
 build-binary:
 	@mkdir -p _dist
 	for arch in amd64 arm64; do \
-		for cmd in distributiond syncd distctl; do \
+		for cmd in signpostd syncd signctl; do \
 			CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -o _dist/$$cmd-linux-$$arch ./cmd/$$cmd || exit 1; \
 		done; \
 	done

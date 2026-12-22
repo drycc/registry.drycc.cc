@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drycc/distribution/internal/origin"
+	"github.com/drycc/signpost/internal/origin"
 )
 
 // SessionTTL is how long an upload session lives without use.

@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/drycc/distribution/internal/config"
-	"github.com/drycc/distribution/internal/obs"
+	"github.com/drycc/signpost/internal/config"
+	"github.com/drycc/signpost/internal/obs"
 )
 
 func main() {

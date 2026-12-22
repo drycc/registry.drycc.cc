@@ -1,4 +1,4 @@
-# distribution Implementation Plan
+# signpost Implementation Plan
 
 This plan implements `docs/specs/design.md`. Repository-wide rules live in
 `AGENTS.md` and `../workflow/AGENTS.md`; they apply to every task below and are
@@ -30,11 +30,11 @@ No network. Fully unit-testable.
 
 ### T0.1 Skeleton and make targets
 
-**Deliverable**: `go.mod`, `Makefile`, `cmd/distctl/main.go`, `internal/obs`.
+**Deliverable**: `go.mod`, `Makefile`, `cmd/signctl/main.go`, `internal/obs`.
 
 **Requirements**
-- `go.mod` declares module `github.com/drycc/distribution` and Go 1.27.
-- `make build` produces `bin/distributiond`, `bin/syncd`, `bin/distctl`.
+- `go.mod` declares module `github.com/drycc/signpost` and Go 1.27.
+- `make build` produces `bin/signpostd`, `bin/syncd`, `bin/signctl`.
 - `make test-style` runs `gofmt -l` and `golangci-lint`; `make test-unit` runs
   `go test ./... -race`; `make test` runs both.
 - `CGO_ENABLED=0 go build ./...` succeeds.
@@ -62,7 +62,7 @@ make build && make test
 
 **Verification**
 ```sh
-bin/distctl validate configs/routing.example.yaml   # exit 0
+bin/signctl validate configs/routing.example.yaml   # exit 0
 # with the trailing MATCH removed: non-zero, message names the rule index
 make test-unit
 ```
@@ -106,7 +106,7 @@ remaps only the clients that used it.
 
 ### T0.5 Operator CLI
 
-**Deliverable**: `cmd/distctl` subcommands `validate` and `explain`.
+**Deliverable**: `cmd/signctl` subcommands `validate` and `explain`.
 
 **Requirements**: `explain <ip> <repo>` prints client address, country, ASN,
 repository, the matched rule, the group, the ordered members, and the selected
@@ -366,14 +366,14 @@ blobs appear in the local S3 endpoint within one minute.
 
 ### T4.4 Sync status
 
-**Deliverable**: `distctl sync-status <digest>`.
+**Deliverable**: `signctl sync-status <digest>`.
 
 **Requirements**: prints one line per target with status, attempts, and last
 error. Reads the queue read-only.
 
 ### T4.5 Manifest and tag backup
 
-**Deliverable**: manifest backup in `internal/sync`, `distctl restore`.
+**Deliverable**: manifest backup in `internal/sync`, `signctl restore`.
 
 **Requirements**
 - On a successful manifest `PUT`, store the raw manifest bytes, its media type,
@@ -382,7 +382,7 @@ error. Reads the queue read-only.
   including index child manifests by digest.
 - Object keys: `<prefix>manifests/sha256/<hex>`, `<prefix>manifests/sha256/<hex>.type`,
   `<prefix>tags/<repo>/<tag>.json`.
-- `distctl restore --to <registry>` pushes blobs, then child manifests, then
+- `signctl restore --to <registry>` pushes blobs, then child manifests, then
   the manifest under its tag, in that order.
 
 **Verification**: hermetic tests assert that a manifest `PUT` writes the three
@@ -400,7 +400,7 @@ independent tool; record the result.
 | T5.1 Metrics | Prometheus collectors in `internal/obs` | `/metrics` lists request, probe, breaker, and sync series |
 | T5.2 Trace ids | `internal/obs`, redirect `rid` parameter | One pull's log lines share a trace id |
 | T5.3 Deployment | `deploy/Caddyfile`, systemd units | Service starts, TLS issued, `/v2/` answers |
-| T5.4 Credential separation | Separate system users and environment files | `distributiond` environment contains no cloud credential |
+| T5.4 Credential separation | Separate system users and environment files | `signpostd` environment contains no cloud credential |
 | T5.5 Rollback procedure | `docs/` runbook | Switching DNS back to the previous registry restores service |
 | T5.6 Stability notice | `README.md` | Matches the reference project's notice |
 | T5.7 Release artifacts | `make build-binary`, `Dockerfile.example` | Static binaries and `SHA256SUMS` on a GitHub release; no container image published |

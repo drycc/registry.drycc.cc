@@ -1,4 +1,4 @@
-// Command distctl is the operator CLI: validate, explain, sync-status, restore.
+// Command signctl is the operator CLI: validate, explain, sync-status, restore.
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/drycc/distribution/internal/config"
+	"github.com/drycc/signpost/internal/config"
 )
 
 func main() {
@@ -33,7 +33,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return 0
 	default:
-		printf(stderr, "distctl: unknown command %q\n", args[0])
+		printf(stderr, "signctl: unknown command %q\n", args[0])
 		usage(stderr)
 		return 2
 	}
@@ -51,19 +51,19 @@ func println(w io.Writer, args ...any) {
 
 func usage(w io.Writer) {
 	println(w, "usage:")
-	println(w, "  distctl validate <routing.yaml|sync.yaml>")
-	println(w, "  distctl explain [-config <routing.yaml>] <ip> <repository>")
+	println(w, "  signctl validate <routing.yaml|sync.yaml>")
+	println(w, "  signctl explain [-config <routing.yaml>] <ip> <repository>")
 }
 
 func runValidate(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
-		println(stderr, "usage: distctl validate <routing.yaml|sync.yaml>")
+		println(stderr, "usage: signctl validate <routing.yaml|sync.yaml>")
 		return 2
 	}
 	path := args[0]
 	data, err := os.ReadFile(path)
 	if err != nil {
-		printf(stderr, "distctl: %v\n", err)
+		printf(stderr, "signctl: %v\n", err)
 		return 1
 	}
 	if isSyncConfig(data) {
@@ -104,19 +104,19 @@ func runExplain(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 2 {
-		println(stderr, "usage: distctl explain [-config <routing.yaml>] <ip> <repository>")
+		println(stderr, "usage: signctl explain [-config <routing.yaml>] <ip> <repository>")
 		return 2
 	}
 	ip, err := netip.ParseAddr(fs.Arg(0))
 	if err != nil {
-		printf(stderr, "distctl: invalid client address %q: %v\n", fs.Arg(0), err)
+		printf(stderr, "signctl: invalid client address %q: %v\n", fs.Arg(0), err)
 		return 1
 	}
 	repo := fs.Arg(1)
 
 	r, err := config.LoadRouting(*path)
 	if err != nil {
-		printf(stderr, "distctl: %v\n", err)
+		printf(stderr, "signctl: %v\n", err)
 		return 1
 	}
 	defer func() { _ = r.Close() }()

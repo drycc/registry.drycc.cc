@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/drycc/distribution/internal/config"
+	"github.com/drycc/signpost/internal/config"
 )
 
 // Client sends requests to the origin. The configuration is read on every call

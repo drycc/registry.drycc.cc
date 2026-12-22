@@ -1,4 +1,4 @@
-# routing.example.yaml — configuration for distributiond
+# routing.example.yaml — configuration for signpostd
 #
 # Contains no credentials. Cloud credentials live only in the syncd
 # environment. Field semantics: docs/specs/design.md section 8.
@@ -6,7 +6,7 @@
 # Mirrors use provider-native HTTPS endpoints. No custom domain is required and
 # no CDN sits in front of them, so the redirect target is the bucket URL itself.
 
-info_url: https://github.com/drycc/distribution
+info_url: https://github.com/drycc/signpost
 privacy_url: https://www.linuxfoundation.org/privacy
 
 origin:

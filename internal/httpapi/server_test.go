@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drycc/distribution/internal/config"
+	"github.com/drycc/signpost/internal/config"
 )
 
 type recorded struct {

@@ -9,7 +9,7 @@
 # must end with `<prefix>sha256/`.
 
 queue:
-  path: /var/lib/distribution-sync/queue.db
+  path: /var/lib/signpost-sync/queue.db
 
 limits:
   upload_concurrency: 4

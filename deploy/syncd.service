@@ -1,13 +1,13 @@
 [Unit]
-Description=distribution blob sync worker
+Description=signpost blob sync worker
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=distribution-sync
-Group=distribution-sync
-EnvironmentFile=/etc/distribution/syncd.env
+User=signpost-sync
+Group=signpost-sync
+EnvironmentFile=/etc/signpost/syncd.env
 ExecStart=/usr/local/bin/syncd
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
@@ -22,8 +22,8 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6
-StateDirectory=distribution-sync
-ReadWritePaths=/var/lib/distribution-sync
+StateDirectory=signpost-sync
+ReadWritePaths=/var/lib/signpost-sync
 CapabilityBoundingSet=
 LimitNOFILE=65536
 

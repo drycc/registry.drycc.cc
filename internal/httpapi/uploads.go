@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/drycc/distribution/internal/proxy"
+	"github.com/drycc/signpost/internal/proxy"
 )
 
 // handleUploadCreate starts an origin upload session and rewrites its Location

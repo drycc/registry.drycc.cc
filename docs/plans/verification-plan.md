@@ -1,4 +1,4 @@
-# distribution Verification Plan
+# signpost Verification Plan
 
 This plan defines how the service is proven correct. It complements
 `implementation-plan.md`: that file says what to build, this one says what must
@@ -30,7 +30,7 @@ Rules:
 
 | Case | Expected |
 |---|---|
-| `distctl validate` on the example config | exit 0 |
+| `signctl validate` on the example config | exit 0 |
 | Rule list without trailing `MATCH` | non-zero, error names the index |
 | `blob_base` without trailing `/` | rejected |
 | `prefix` with leading `/` or without trailing `/` | rejected |
@@ -122,7 +122,7 @@ Rules:
 | `/metrics` | request, probe, breaker, and sync series present |
 | One pull | all log lines share a trace id |
 | Redirect target | carries `rid` |
-| `distributiond` environment | no cloud credential |
+| `signpostd` environment | no cloud credential |
 | DNS rollback | previous registry restored |
 | README | stability notice present |
 
@@ -136,14 +136,14 @@ release and on a schedule afterwards.
 podman run -d --name restore-target -p 127.0.0.1:5000:5000 registry:2
 
 # 2. Restore from the object-storage prefix.
-bin/distctl restore \
-  --config /etc/distribution/sync.yaml \
+bin/signctl restore \
+  --config /etc/signpost/sync.yaml \
   --to http://127.0.0.1:5000 \
   --repo-prefix drycc/
 
 # 3. Verify with an independent tool.
-for repo_tag in $(bin/distctl list-backup --config /etc/distribution/sync.yaml); do
-  expected=$(bin/distctl backup-digest --config /etc/distribution/sync.yaml "$repo_tag")
+for repo_tag in $(bin/signctl list-backup --config /etc/signpost/sync.yaml); do
+  expected=$(bin/signctl backup-digest --config /etc/signpost/sync.yaml "$repo_tag")
   actual=$(crane digest "127.0.0.1:5000/$repo_tag")
   test "$expected" = "$actual" || exit 1
 done
@@ -216,12 +216,12 @@ A tag produces static binaries and a checksum file on a GitHub release. No
 container image is published.
 
 ```
-distributiond_linux_amd64
-distributiond_linux_arm64
+signpostd_linux_amd64
+signpostd_linux_arm64
 syncd_linux_amd64
 syncd_linux_arm64
-distctl_linux_amd64
-distctl_linux_arm64
+signctl_linux_amd64
+signctl_linux_arm64
 SHA256SUMS
 ```
 
@@ -232,7 +232,7 @@ Verification after download:
 
 ```sh
 sha256sum -c SHA256SUMS
-./distributiond_linux_amd64 --version
+./signpostd_linux_amd64 --version
 ```
 
 A user who wants a container builds their own image from these binaries; the

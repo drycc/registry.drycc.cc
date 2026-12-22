@@ -1,4 +1,4 @@
-# distribution — Agent Instructions
+# signpost — Agent Instructions
 
 > This repository is standalone infrastructure, not a Drycc Workflow component.
 > It does not follow the component chart, release, or CI conventions, and it
@@ -9,7 +9,7 @@
 
 ## Project Purpose
 
-`distribution` is an OCI distribution index and redirector. It proxies the write
+`signpost` is an OCI distribution index and redirector. It proxies the write
 path to an authoritative registry, serves manifests from it, and redirects
 content-addressed blob requests to object-storage mirrors. It never stores
 image bytes itself.
@@ -19,11 +19,11 @@ Drycc runs it as `registry.drycc.cc`. Anyone can run it for their own hostname.
 ## Project Structure
 
 ```
-distribution/
-  cmd/distributiond/        Public HTTP entry: token passthrough, push proxy,
+signpost/
+  cmd/signpostd/        Public HTTP entry: token passthrough, push proxy,
                           manifest serving, blob redirect
   cmd/syncd/              Copies blobs from the origin to mirrors
-  cmd/distctl/            Operator CLI: validate, explain, sync-status, restore
+  cmd/signctl/            Operator CLI: validate, explain, sync-status, restore
   internal/config/        YAML load, validate and compile; SIGHUP reload
   internal/rules/         Routing rules compiled into a decision function
   internal/geoip/         mmdb handle shared by the rule matchers
@@ -59,14 +59,14 @@ distribution/
 
 These are release-blocking. A change that violates one is not merged.
 
-- `distributiond` must not be able to read cloud credentials. Only `syncd`
+- `signpostd` must not be able to read cloud credentials. Only `syncd`
   receives write credentials, through its own environment file and its own
   system user.
 - The origin token endpoint is taken from configuration and never built from
   request input. A malformed or unexpected upstream is an error, not a rewrite.
 - `/token` forwards only scopes starting with `repository:drycc/` and only the
   `pull` and `pull,push` actions. Everything else is `403`.
-- Manifests are never redirected. They are served by `distributiond` from the
+- Manifests are never redirected. They are served by `signpostd` from the
   origin.
 - Blob routing never produces `404`. A `404` is only ever the origin's own
   response; a routing failure falls back to the origin and, if the origin is
@@ -191,7 +191,7 @@ These are release-blocking. A change that violates one is not merged.
 ## Build and Test Commands
 
 ```sh
-make build              # ./bin/{distributiond,syncd,distctl}
+make build              # ./bin/{signpostd,syncd,signctl}
 make build-binary       # static binaries for linux/amd64 and linux/arm64 into _dist/
 make test-style         # gofmt check + golangci-lint
 make test-unit          # go test ./... with -race
@@ -226,14 +226,14 @@ with `SHA256SUMS`. No container image is published: the service runs as a
 systemd service, and anyone who wants a container builds their own image from
 the release binaries.
 
-The three binaries are independent. `distributiond` and `syncd` are the
-server-side daemons; `distctl` is the operator tool and can be run anywhere.
+The three binaries are independent. `signpostd` and `syncd` are the
+server-side daemons; `signctl` is the operator tool and can be run anywhere.
 
 ## Dependencies
 
 - Go 1.27, matching the sibling repositories (`github.com/drycc/builder`,
   `controller-sdk-go`, `workflow-cli`, `pkg`). Module path is
-  `github.com/drycc/distribution`.
+  `github.com/drycc/signpost`.
 - `aws-sdk-go-v2` (S3 client and signer).
 - `oschwald/maxminddb-golang/v2` (mmdb lookups).
 - `modernc.org/sqlite` (pure Go, no cgo).
@@ -246,12 +246,12 @@ description.
 
 | Variable | Consumer | Purpose |
 |---|---|---|
-| `ROUTING_CONFIG` | `distributiond` | Path to `routing.yaml` |
+| `ROUTING_CONFIG` | `signpostd` | Path to `routing.yaml` |
 | `SYNC_CONFIG` | `syncd` | Path to `sync.yaml` |
-| `LISTEN_ADDR` | `distributiond` | Defaults to `127.0.0.1:8080` |
+| `LISTEN_ADDR` | `signpostd` | Defaults to `127.0.0.1:8080` |
 | per-target variables named in `sync.yaml` | `syncd` | Credentials for targets with an `auth` block |
 | `AWS_*` | `syncd` | Default credential chain for targets without an `auth` block |
-| `GEOIP_COUNTRY_DB`, `GEOIP_ASN_DB` | `distributiond` | Override database paths from the routing file |
+| `GEOIP_COUNTRY_DB`, `GEOIP_ASN_DB` | `signpostd` | Override database paths from the routing file |
 
 ## Out of Scope
 

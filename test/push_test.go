@@ -18,8 +18,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/drycc/distribution/internal/config"
-	"github.com/drycc/distribution/internal/httpapi"
+	"github.com/drycc/signpost/internal/config"
+	"github.com/drycc/signpost/internal/httpapi"
 )
 
 type originRecorder struct {

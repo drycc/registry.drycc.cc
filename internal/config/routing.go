@@ -17,9 +17,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/drycc/distribution/internal/geoip"
-	"github.com/drycc/distribution/internal/rules"
-	"github.com/drycc/distribution/internal/select"
+	"github.com/drycc/signpost/internal/geoip"
+	"github.com/drycc/signpost/internal/rules"
+	"github.com/drycc/signpost/internal/select"
 )
 
 // Group strategies.

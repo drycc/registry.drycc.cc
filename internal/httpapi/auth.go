@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/drycc/distribution/internal/origin"
-	"github.com/drycc/distribution/internal/proxy"
+	"github.com/drycc/signpost/internal/origin"
+	"github.com/drycc/signpost/internal/proxy"
 )
 
 // Token endpoint limits from the design specification, section 5.7.

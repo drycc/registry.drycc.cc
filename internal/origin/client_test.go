@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/drycc/distribution/internal/config"
+	"github.com/drycc/signpost/internal/config"
 )
 
 func testClient(registry, tokenURL string) *Client {

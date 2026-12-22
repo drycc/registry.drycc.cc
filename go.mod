@@ -1,4 +1,4 @@
-module github.com/drycc/distribution
+module github.com/drycc/signpost
 
 go 1.27
 

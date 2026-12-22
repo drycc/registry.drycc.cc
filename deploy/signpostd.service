@@ -1,14 +1,14 @@
 [Unit]
-Description=distribution index and redirector
+Description=signpost OCI distribution index and redirector
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=distribution
-Group=distribution
-EnvironmentFile=/etc/distribution/distributiond.env
-ExecStart=/usr/local/bin/distributiond
+User=signpost
+Group=signpost
+EnvironmentFile=/etc/signpost/signpostd.env
+ExecStart=/usr/local/bin/signpostd
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=2
@@ -22,7 +22,7 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6
-ReadOnlyPaths=/etc/distribution /var/lib/GeoIP
+ReadOnlyPaths=/etc/signpost /var/lib/GeoIP
 CapabilityBoundingSet=
 LimitNOFILE=65536
 

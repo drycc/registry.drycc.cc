@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/drycc/distribution/internal/config"
-	"github.com/drycc/distribution/internal/origin"
-	"github.com/drycc/distribution/internal/proxy"
+	"github.com/drycc/signpost/internal/config"
+	"github.com/drycc/signpost/internal/origin"
+	"github.com/drycc/signpost/internal/proxy"
 )
 
-// Handler is the root HTTP handler of distributiond.
+// Handler is the root HTTP handler of signpostd.
 type Handler struct {
 	cfg      func() *config.Routing
 	origin   *origin.Client

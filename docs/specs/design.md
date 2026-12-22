@@ -1,4 +1,4 @@
-# distribution Design Specification
+# signpost Design Specification
 
 Status: draft
 Related: `docs/plans/implementation-plan.md`, `AGENTS.md`
@@ -7,7 +7,7 @@ Related: `docs/plans/implementation-plan.md`, `AGENTS.md`
 
 ## 1. Scope
 
-`distribution` is an OCI distribution index and redirector: it proxies the write
+`signpost` is an OCI distribution index and redirector: it proxies the write
 path to an authoritative registry, serves manifests from that registry, and
 redirects content-addressed blob requests to object-storage mirrors. It never
 stores image bytes. Drycc runs it as `registry.drycc.cc`.
@@ -33,7 +33,7 @@ writes during a push.
 |---|---|
 | origin | The single authoritative registry. Owns pushes, manifests, tag lists, and the token endpoint. |
 | mirror | An object-storage endpoint that serves blob bytes by digest. No token, no signature, permanent URL. |
-| redirector | The `distributiond` process behind `registry.drycc.cc`. |
+| redirector | The `signpostd` process behind `registry.drycc.cc`. |
 | sync worker | The `syncd` process that copies blobs from the origin to mirrors. |
 | probe | `HEAD <blob_base><hex>` against a mirror. |
 | group | An ordered candidate set of mirrors plus the origin. |
@@ -45,7 +45,7 @@ writes during a push.
 
 ```
                          +----------------------------------------------+
- docker push ----------->|  registry.drycc.cc  (Caddy -> distributiond)     |
+ docker push ----------->|  registry.drycc.cc  (Caddy -> signpostd)     |
  docker pull ----------->|                                              |
                          |  /token         -> origin token endpoint      |
                          |  /v2/ writes    -> streamed proxy to origin   |
@@ -62,17 +62,17 @@ writes during a push.
 
 ### Invariants
 
-1. Manifests are never redirected; `distributiond` serves them from the origin.
+1. Manifests are never redirected; `signpostd` serves them from the origin.
 2. Only content-addressed blobs take part in routing.
 3. A mirror's entire contract is `GET <blob_base><hex>` returning the bytes.
-4. `distributiond` holds no write credential and no cloud credential.
+4. `signpostd` holds no write credential and no cloud credential.
 5. Every error path falls back to the origin. Routing never returns `404`.
 
 ---
 
 ## 4. Components
 
-### 4.1 distributiond
+### 4.1 signpostd
 
 HTTP entry, token passthrough, push proxy, manifest serving, blob routing.
 
@@ -83,7 +83,7 @@ Not responsible for: storing blobs, issuing tokens, holding cloud credentials.
 Reads blobs from the origin and writes them to every mirror. Owns the task
 queue and the bucket credentials.
 
-### 4.3 distctl
+### 4.3 signctl
 
 Operator CLI: `validate`, `explain`, `sync-status`, `restore`.
 
@@ -117,7 +117,7 @@ cannot be used as an open proxy to the origin.
 
 ### 5.1 Token passthrough
 
-The origin is the only authority, so `distributiond` issues no tokens.
+The origin is the only authority, so `signpostd` issues no tokens.
 
 ```
 client  GET /v2/
@@ -125,7 +125,7 @@ client  GET /v2/
                                  service="registry.drycc.cc",
                                  scope="repository:drycc/controller:pull"
 client  GET /token?service=registry.drycc.cc&scope=...
-        -> distributiond rewrites service to the origin service, forwards the
+        -> signpostd rewrites service to the origin service, forwards the
            client Authorization header, and returns the origin response
 ```
 
@@ -239,7 +239,7 @@ The origin's protocol behaviour that the implementation depends on:
 
 | Observation | Consequence |
 |---|---|
-| `GET /v2/` and manifest requests without `Authorization` return `401` with a bearer challenge | `distributiond` must present a real origin token; a synthetic trace-only token is not usable |
+| `GET /v2/` and manifest requests without `Authorization` return `401` with a bearer challenge | `signpostd` must present a real origin token; a synthetic trace-only token is not usable |
 | An anonymous token is issued by the origin token endpoint without credentials | Public images need no stored credential |
 | `GET` on a blob returns `307` to a signed URL with a short expiry | The fallback path must resolve the URL with a `GET`, not a `HEAD` |
 | `HEAD` on a blob returns `200` without a redirect | `HEAD` proves existence but does not yield the signed URL |
@@ -290,7 +290,7 @@ fetch from the object store's internal endpoint on a miss.
 `configs/routing.yaml` holds URLs and rules. It contains no secrets.
 
 ```yaml
-info_url: https://github.com/drycc/distribution
+info_url: https://github.com/drycc/signpost
 privacy_url: https://www.linuxfoundation.org/privacy
 
 origin:
@@ -490,7 +490,7 @@ restore. These keys are recovery data; clients never request them.
 Restore pushes the backed-up content into any OCI Distribution compliant
 registry, in dependency order: blobs, then child manifests, then the index or
 image manifest under its tag. A registry rejects a manifest whose blobs are
-missing, so the order is mandatory. `distctl restore` performs this and
+missing, so the order is mandatory. `signctl restore` performs this and
 takes the target registry as an argument.
 
 Manifest bytes are pushed unchanged, so the digest survives the move and
@@ -518,7 +518,7 @@ with an independent tool.
 | `sync.yaml` | Targets (endpoint, region, bucket), queue path, limits | None |
 | Environment | Object-storage credentials, origin read token | Yes |
 
-`distributiond` runs as a system user whose environment contains no cloud
+`signpostd` runs as a system user whose environment contains no cloud
 credential. `syncd` runs as a different user with its own environment file.
 
 ---
@@ -589,13 +589,13 @@ percent.
 ## 13. Deployment
 
 ```
-Caddy (443, ACME)  ->  distributiond (127.0.0.1:8080)
+Caddy (443, ACME)  ->  signpostd (127.0.0.1:8080)
                    ->  syncd (no listener)
 ```
 
 - One host. The service handles index traffic only, so a small instance is
   sufficient.
-- Separate system users and environment files for `distributiond` and `syncd`.
+- Separate system users and environment files for `signpostd` and `syncd`.
 - The hostname has a short DNS TTL so a failure can be redirected to the
   previous registry.
 - The README states the stability notice and the direct origin pull path.
@@ -604,8 +604,8 @@ Caddy (443, ACME)  ->  distributiond (127.0.0.1:8080)
 
 | Failure | Effect | Recovery |
 |---|---|---|
-| `distributiond` down | All pulls and pushes fail | Repoint DNS to the previous registry |
-| Origin down | Manifests and pushes fail; mirrored blobs remain available | Restore the origin; if that is not possible, `distctl restore --to <new registry>` rebuilds it and the origin entry is repointed |
+| `signpostd` down | All pulls and pushes fail | Repoint DNS to the previous registry |
+| Origin down | Manifests and pushes fail; mirrored blobs remain available | Restore the origin; if that is not possible, `signctl restore --to <new registry>` rebuilds it and the origin entry is repointed |
 | One mirror down | Breaker opens; traffic falls back | Automatic |
 | `syncd` down | New releases are not mirrored; pulls fall back to the origin | Restart; the queue resumes |
 
