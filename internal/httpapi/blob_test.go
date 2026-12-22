@@ -158,6 +158,29 @@ func TestBlobHeadMirrorHitHasNoRedirect(t *testing.T) {
 	}
 }
 
+// A push checks an existing blob with HEAD; podman needs the size to skip the
+// upload, so the mirror's Content-Length must be passed through.
+func TestBlobHeadMirrorHitCarriesSize(t *testing.T) {
+	f := newP2(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "7")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+	})
+	w := f.do(t, http.MethodHead, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if got := w.Header().Get("Content-Length"); got != "7" {
+		t.Errorf("Content-Length = %q, want 7", got)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/octet-stream" {
+		t.Errorf("Content-Type = %q", got)
+	}
+	if f.origin.count.Load() != 0 {
+		t.Error("mirror hit reached the origin")
+	}
+}
+
 func TestBlobFallsBackToSignedURL(t *testing.T) {
 	const signed = "https://objects.example/blob?X-Amz-Signature=abc"
 	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {

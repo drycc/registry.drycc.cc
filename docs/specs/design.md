@@ -207,9 +207,10 @@ for at most four minutes.
 
 A `HEAD` on a blob follows the same selection and probe path as a `GET`, but it
 never resolves the origin's signed URL and never returns a redirect body. It
-answers `200` when the selected mirror has the content and falls back to the
-origin with a `HEAD` when no mirror does. The client's request is never
-downgraded to `GET`.
+answers `200` when the selected mirror has the content, carrying the mirror's
+`Content-Length` and `Content-Type` so a client can skip an upload of a blob it
+already holds, and falls back to the origin with a `HEAD` when no mirror does.
+The client's request is never downgraded to `GET`.
 
 ### 5.6 Digest validation
 

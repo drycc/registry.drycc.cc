@@ -73,8 +73,7 @@ func (h *Handler) handleBlob(w http.ResponseWriter, r *http.Request, repo, diges
 					"method", r.Method, "repo", repo, "digest", digest,
 					"rule", ruleID, "group", group, "backend", member.Name)
 				if r.Method == http.MethodHead {
-					w.Header().Set("Docker-Content-Digest", digest)
-					w.WriteHeader(http.StatusOK)
+					h.mirrorHead(w, r, m, hexPart, digest)
 					return
 				}
 				location := m.URL(hexPart)
@@ -101,6 +100,31 @@ func (h *Handler) handleBlob(w http.ResponseWriter, r *http.Request, repo, diges
 	}
 
 	h.serveOriginBlob(w, r, cfg, repo, digest, group)
+}
+
+// mirrorHead answers a HEAD from the mirror's own HEAD so the response carries
+// the blob's size. Clients check an existing blob with HEAD before an upload; a
+// 200 without Content-Length makes podman abandon the push.
+func (h *Handler) mirrorHead(w http.ResponseWriter, r *http.Request, m mirror.Mirror, hexPart, digest string) {
+	w.Header().Set("Docker-Content-Digest", digest)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodHead, m.URL(hexPart), nil)
+	if err == nil {
+		resp, reqErr := h.probeHTTP.Do(req)
+		if reqErr == nil {
+			defer func() {
+				_ = resp.Body.Close()
+			}()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				if resp.ContentLength >= 0 {
+					w.Header().Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+				}
+				if contentType := resp.Header.Get("Content-Type"); contentType != "" {
+					w.Header().Set("Content-Type", contentType)
+				}
+			}
+		}
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // originBlob falls back to the origin: a GET resolves the signed URL without
