@@ -5,10 +5,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"syscall"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/drycc/signpost/internal/obs"
 	"github.com/drycc/signpost/internal/origin"
 	"github.com/drycc/signpost/internal/selection"
+	"github.com/drycc/signpost/internal/sync"
 )
 
 // version is set at build time by the release target.
@@ -50,10 +53,23 @@ func run(logger *slog.Logger) error {
 
 	metrics := obs.NewMetrics()
 	health := selection.NewHealth(cur.Health.Failures, cur.Health.Recover)
-	handler := httpapi.New(mgr.Current, logger,
+	opts := []httpapi.Option{
 		httpapi.WithHealth(health),
 		httpapi.WithMetrics(metrics),
-	)
+	}
+	if syncPath := os.Getenv("SYNC_CONFIG"); syncPath != "" {
+		queue, names, err := openSyncQueue(syncPath)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = queue.Close() }()
+		opts = append(opts,
+			httpapi.WithEnqueuer(queueEnqueuer{queue: queue}),
+			httpapi.WithTargets(func() []string { return names }),
+		)
+		logger.Info("sync queue attached", "path", syncPath, "targets", len(names))
+	}
+	handler := httpapi.New(mgr.Current, logger, opts...)
 
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {
@@ -110,6 +126,37 @@ func run(logger *slog.Logger) error {
 			return srv.Shutdown(shutdownCtx)
 		}
 	}
+}
+
+// queueEnqueuer writes mirroring work into the sync queue. It carries no
+// credential: the queue is a local SQLite file.
+type queueEnqueuer struct {
+	queue *sync.Queue
+}
+
+func (e queueEnqueuer) Enqueue(ctx context.Context, req httpapi.EnqueueRequest) error {
+	return e.queue.EnqueueJob(ctx, sync.Job{
+		Kind: req.Kind, Digest: req.Digest, Repo: req.Repo, Target: req.Target, Tag: req.Tag,
+	}, req.Priority)
+}
+
+// openSyncQueue opens the queue named by the sync configuration and returns the
+// target names it declares. sync.yaml holds no credentials.
+func openSyncQueue(path string) (*sync.Queue, []string, error) {
+	cfg, err := config.LoadSync(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sync configuration: %w", err)
+	}
+	queue, err := sync.OpenQueue(cfg.Queue.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	names := make([]string, 0, len(cfg.Targets))
+	for name := range cfg.Targets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return queue, names, nil
 }
 
 func levelFromEnv() slog.Level {

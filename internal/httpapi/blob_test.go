@@ -16,29 +16,22 @@ import (
 	"github.com/drycc/signpost/internal/config"
 )
 
-type enqueueCall struct {
-	Digest   string
-	Repo     string
-	Target   string
-	Priority int
-}
-
 type fakeEnqueuer struct {
 	mu    sync.Mutex
-	calls []enqueueCall
+	calls []EnqueueRequest
 }
 
-func (f *fakeEnqueuer) Enqueue(_ context.Context, digest, repo, target string, priority int) error {
+func (f *fakeEnqueuer) Enqueue(_ context.Context, req EnqueueRequest) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, enqueueCall{Digest: digest, Repo: repo, Target: target, Priority: priority})
+	f.calls = append(f.calls, req)
 	return nil
 }
 
-func (f *fakeEnqueuer) all() []enqueueCall {
+func (f *fakeEnqueuer) all() []EnqueueRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]enqueueCall(nil), f.calls...)
+	return append([]EnqueueRequest(nil), f.calls...)
 }
 
 const routingWithMirror = `

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/drycc/signpost/internal/config"
+	"github.com/drycc/signpost/internal/origin"
 	"github.com/drycc/signpost/internal/proxy"
 )
 
@@ -112,20 +115,97 @@ func (h *Handler) handleTagsList(w http.ResponseWriter, r *http.Request, repo st
 	}
 }
 
-// handleManifestPut proxies the manifest write.
+// handleManifestPut proxies the manifest write and queues the mirroring work.
+// The body is read into memory only when it can be a manifest: images are a few
+// hundred kilobytes, and the read is bounded.
 func (h *Handler) handleManifestPut(w http.ResponseWriter, r *http.Request, repo, ref string) {
 	target, err := h.origin.Endpoint("/v2/" + repo + "/manifests/" + url.PathEscape(ref))
 	if err != nil {
 		h.badGateway(w, r, err)
 		return
 	}
-	resp, err := h.origin.Do(r.Context(), http.MethodPut, target, r.Body, r.ContentLength, r.Header)
+	if r.ContentLength > maxManifestSize {
+		resp, err := h.origin.Do(r.Context(), http.MethodPut, target, r.Body, r.ContentLength, r.Header)
+		if err != nil {
+			h.badGateway(w, r, err)
+			return
+		}
+		if err := proxy.CopyResponse(w, resp, nil); err != nil {
+			h.logger(r.Context()).Warn("copying manifest response failed", "error", err)
+		}
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxManifestSize))
+	if err != nil {
+		http.Error(w, "reading manifest failed", http.StatusBadRequest)
+		return
+	}
+	resp, err := h.origin.Do(r.Context(), http.MethodPut, target, bytes.NewReader(body), int64(len(body)), r.Header)
 	if err != nil {
 		h.badGateway(w, r, err)
 		return
 	}
 	if err := proxy.CopyResponse(w, resp, nil); err != nil {
 		h.logger(r.Context()).Warn("copying manifest response failed", "error", err)
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		h.enqueueManifest(r.Context(), repo, ref, body, resp.Header.Get("Docker-Content-Digest"))
+	}
+}
+
+// enqueueManifest records the mirroring work for a manifest the origin accepted.
+func (h *Handler) enqueueManifest(ctx context.Context, repo, ref string, body []byte, digest string) {
+	if h.enqueue == nil {
+		return
+	}
+	if digest == "" {
+		sum := sha256.Sum256(body)
+		digest = "sha256:" + hex.EncodeToString(sum[:])
+	}
+	if !isDigest(digest) {
+		h.logger(ctx).Warn("origin manifest digest is unusable", "repo", repo, "digest", digest)
+		return
+	}
+	targets := []string{}
+	if h.targets != nil {
+		targets = h.targets()
+	}
+	if len(targets) == 0 {
+		return
+	}
+	manifest, err := origin.ParseManifest(body)
+	if err != nil {
+		h.logger(ctx).Warn("manifest could not be parsed for mirroring", "repo", repo, "error", err)
+		return
+	}
+	tag := ""
+	if !isDigest(ref) {
+		tag = ref
+	}
+	jobs := []EnqueueRequest{{
+		Kind: KindManifest, Digest: digest, Repo: repo, Tag: tag, Priority: PriorityNormal,
+	}}
+	if manifest.IsIndex() {
+		for _, child := range manifest.Children() {
+			jobs = append(jobs, EnqueueRequest{
+				Kind: KindManifest, Digest: child.Digest, Repo: repo, Priority: PriorityNormal,
+			})
+		}
+	} else {
+		for _, blob := range manifest.Blobs() {
+			jobs = append(jobs, EnqueueRequest{
+				Kind: KindBlob, Digest: blob.Digest, Repo: repo, Priority: PriorityNormal,
+			})
+		}
+	}
+	for _, job := range jobs {
+		for _, target := range targets {
+			job.Target = target
+			if err := h.enqueue.Enqueue(ctx, job); err != nil {
+				h.logger(ctx).Warn("enqueue after manifest write failed",
+					"target", target, "digest", job.Digest, "error", err)
+			}
+		}
 	}
 }
 

@@ -169,3 +169,86 @@ func (f *p2) doWithBody(t *testing.T, method, target, body string, headers map[s
 	f.handler.ServeHTTP(w, req)
 	return w
 }
+
+func TestManifestPutEnqueuesBlobsForEveryTarget(t *testing.T) {
+	const body = `{
+	  "schemaVersion": 2,
+	  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+	  "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10},
+	  "layers": [
+	    {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "size": 20},
+	    {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "size": 30}
+	  ]
+	}`
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Docker-Content-Digest", testManifestDigest)
+		w.WriteHeader(http.StatusCreated)
+	}, nil)
+	f.handler.targets = func() []string { return []string{"t1", "t2"} }
+
+	w := f.doWithBody(t, http.MethodPut, "https://registry.example/v2/drycc/app/manifests/v1", body,
+		map[string]string{"Content-Type": testManifestType})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d", w.Code)
+	}
+	calls := f.enqueuer.all()
+	// One manifest job and three blob jobs per target.
+	if len(calls) != 8 {
+		t.Fatalf("enqueued %d jobs, want 8: %+v", len(calls), calls)
+	}
+	seen := map[string]bool{}
+	for _, c := range calls {
+		seen[c.Kind+"|"+c.Target+"|"+c.Digest] = true
+		if c.Repo != "drycc/app" || c.Priority != PriorityNormal {
+			t.Errorf("unexpected job %+v", c)
+		}
+		if c.Kind == KindManifest && c.Tag != "v1" {
+			t.Errorf("manifest job tag = %q, want v1", c.Tag)
+		}
+	}
+	for _, digest := range []string{testManifestDigest,
+		"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"} {
+		for _, target := range []string{"t1", "t2"} {
+			kind := KindBlob
+			if digest == testManifestDigest {
+				kind = KindManifest
+			}
+			if !seen[kind+"|"+target+"|"+digest] {
+				t.Errorf("missing job %s %s %s", kind, target, digest)
+			}
+		}
+	}
+}
+
+func TestManifestPutEnqueuesIndexChildren(t *testing.T) {
+	const body = `{
+	  "schemaVersion": 2,
+	  "mediaType": "application/vnd.oci.image.index.v1+json",
+	  "manifests": [
+	    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "size": 10},
+	    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "size": 20}
+	  ]
+	}`
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Docker-Content-Digest", testManifestDigest)
+		w.WriteHeader(http.StatusCreated)
+	}, nil)
+	f.handler.targets = func() []string { return []string{"t1"} }
+
+	w := f.doWithBody(t, http.MethodPut, "https://registry.example/v2/drycc/app/manifests/v1", body,
+		map[string]string{"Content-Type": "application/vnd.oci.image.index.v1+json"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d", w.Code)
+	}
+	calls := f.enqueuer.all()
+	if len(calls) != 3 {
+		t.Fatalf("enqueued %d jobs, want 3: %+v", len(calls), calls)
+	}
+	for _, c := range calls {
+		if c.Kind != KindManifest || c.Target != "t1" {
+			t.Errorf("unexpected job %+v", c)
+		}
+	}
+}

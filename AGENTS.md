@@ -247,7 +247,8 @@ description.
 | Variable | Consumer | Purpose |
 |---|---|---|
 | `ROUTING_CONFIG` | `signpostd` | Path to `routing.yaml` |
-| `SYNC_CONFIG` | `syncd` | Path to `sync.yaml` |
+| `SYNC_CONFIG` | `signpostd`, `syncd` | Path to `sync.yaml`; `signpostd` reads only target names and the queue path |
+| `ORIGIN_USERNAME`, `ORIGIN_PAT` | `syncd` | Origin read credential for mirroring; unset for anonymous pulls |
 | `LISTEN_ADDR` | `signpostd` | Defaults to `127.0.0.1:8080` |
 | per-target variables named in `sync.yaml` | `syncd` | Credentials for targets with an `auth` block |
 | `AWS_*` | `syncd` | Default credential chain for targets without an `auth` block |

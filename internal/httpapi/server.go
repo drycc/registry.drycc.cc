@@ -24,10 +24,26 @@ const (
 	PriorityHigh   = 2
 )
 
-// Enqueuer accepts a sync job. distributiond writes probe misses and manifest
-// writes into the queue; the sync worker owns the schema.
+// Kinds of sync job.
+const (
+	KindBlob     = "blob"
+	KindManifest = "manifest"
+)
+
+// EnqueueRequest is one sync job request. distributiond writes probe misses and
+// manifest writes into the queue; the sync worker owns the schema.
+type EnqueueRequest struct {
+	Kind     string
+	Digest   string
+	Repo     string
+	Target   string
+	Tag      string
+	Priority int
+}
+
+// Enqueuer accepts a sync job.
 type Enqueuer interface {
-	Enqueue(ctx context.Context, digest, repo, target string, priority int) error
+	Enqueue(ctx context.Context, req EnqueueRequest) error
 }
 
 // Handler is the root HTTP handler of signpostd.
@@ -49,6 +65,7 @@ type Handler struct {
 	signed    *signedURLCache
 	limiter   *rateLimiter
 	enqueue   Enqueuer
+	targets   func() []string
 	now       func() time.Time
 	mux       *http.ServeMux
 }
@@ -61,6 +78,10 @@ func WithEnqueuer(e Enqueuer) Option { return func(h *Handler) { h.enqueue = e }
 
 // WithMetrics wires the Prometheus collectors.
 func WithMetrics(m *obs.Metrics) Option { return func(h *Handler) { h.metrics = m } }
+
+// WithTargets wires the sync target names used when a manifest write has to be
+// mirrored. Without it, only probe misses are queued.
+func WithTargets(targets func() []string) Option { return func(h *Handler) { h.targets = targets } }
 
 // WithClock overrides the clock used by the caches.
 func WithClock(now func() time.Time) Option { return func(h *Handler) { h.now = now } }

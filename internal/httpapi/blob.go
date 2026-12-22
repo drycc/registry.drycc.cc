@@ -71,7 +71,11 @@ func (h *Handler) handleBlob(w http.ResponseWriter, r *http.Request, repo, diges
 				// Mirror the content this client actually asked for, unless the
 				// breaker is open: a down backend must not fill the queue.
 				if h.enqueue != nil && !h.probes.Open(member.Name) {
-					if err := h.enqueue.Enqueue(r.Context(), digest, repo, member.Name, PriorityHigh); err != nil {
+					req := EnqueueRequest{
+						Kind: KindBlob, Digest: digest, Repo: repo,
+						Target: member.Name, Priority: PriorityHigh,
+					}
+					if err := h.enqueue.Enqueue(r.Context(), req); err != nil {
 						log.Warn("enqueue from probe miss failed", "target", member.Name, "error", err)
 					}
 				}
