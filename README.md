@@ -30,6 +30,7 @@ cmd/signpostd/      Public entry: token passthrough, push proxy,
 cmd/syncd/            Copies blobs from the origin to mirrors
 cmd/signctl/          Operator CLI: validate, explain, sync-status, restore
 internal/             Implementation packages
+scripts/              GeoIP refresh and external check helpers
 configs/              Example configuration (no secrets)
 deploy/               Caddyfile, systemd units, integration compose file
 docs/                 Design specification and implementation plans
@@ -85,6 +86,17 @@ the images to a location you control instead.
 
 Direct pull path, always available:
 `docker pull ghcr.io/drycc/<image>:<tag>`
+
+## GeoIP data
+
+This product includes GeoLite2 data created by MaxMind, available from
+https://www.maxmind.com.
+
+The database files are never committed to this repository. An operator
+refreshes them with `scripts/update-geoip.sh`, which reads
+`MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` from the environment. Without a
+database the `geoip` and `asn` rule conditions do not match and traffic falls
+through to the trailing `MATCH` rule.
 
 ## Reference
 

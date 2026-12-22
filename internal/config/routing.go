@@ -188,21 +188,35 @@ type Routing struct {
 	decider *rules.Set
 }
 
-// LoadRouting reads, validates and compiles a routing configuration file.
+// LoadRouting reads, validates and compiles a routing configuration file. The
+// GEOIP_COUNTRY_DB and GEOIP_ASN_DB environment variables override the database
+// paths from the file.
 func LoadRouting(path string) (*Routing, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	r, err := ParseRouting(data)
+	r, err := parseRouting(data, geoipOverrides())
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return r, nil
 }
 
+// geoipOverrides reads the database path overrides from the environment.
+func geoipOverrides() GeoIP {
+	return GeoIP{
+		CountryDB: os.Getenv("GEOIP_COUNTRY_DB"),
+		ASNPath:   os.Getenv("GEOIP_ASN_DB"),
+	}
+}
+
 // ParseRouting validates and compiles routing configuration bytes.
 func ParseRouting(data []byte) (*Routing, error) {
+	return parseRouting(data, GeoIP{})
+}
+
+func parseRouting(data []byte, overrides GeoIP) (*Routing, error) {
 	var r Routing
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -214,6 +228,12 @@ func ParseRouting(data []byte) (*Routing, error) {
 		return nil, fmt.Errorf("unexpected trailing YAML document")
 	}
 	r.applyDefaults()
+	if overrides.CountryDB != "" {
+		r.GeoIP.CountryDB = overrides.CountryDB
+	}
+	if overrides.ASNPath != "" {
+		r.GeoIP.ASNPath = overrides.ASNPath
+	}
 	if err := r.Validate(); err != nil {
 		return nil, err
 	}

@@ -241,3 +241,24 @@ func TestManagerRequiresValidInitialConfig(t *testing.T) {
 		t.Fatal("manager accepted an invalid configuration")
 	}
 }
+
+func TestGeoIPEnvOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routing.yaml")
+	if err := os.WriteFile(path, []byte(minimalRouting+`
+geoip:
+  country_db: /from/file/Country.mmdb
+  asn_db: /from/file/ASN.mmdb
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GEOIP_COUNTRY_DB", "/from/env/Country.mmdb")
+	t.Setenv("GEOIP_ASN_DB", "/from/env/ASN.mmdb")
+	r, err := LoadRouting(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if r.GeoIP.CountryDB != "/from/env/Country.mmdb" || r.GeoIP.ASNPath != "/from/env/ASN.mmdb" {
+		t.Fatalf("geoip paths = %+v, want the environment overrides", r.GeoIP)
+	}
+}

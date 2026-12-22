@@ -1,5 +1,5 @@
-// Command signpostd is the public HTTP entry: token passthrough, push
-// proxy, manifest serving and blob redirect.
+// Command signpostd is the public HTTP entry: token passthrough, push proxy,
+// manifest serving and blob redirects.
 package main
 
 import (
@@ -14,10 +14,20 @@ import (
 
 	"github.com/drycc/signpost/internal/config"
 	"github.com/drycc/signpost/internal/httpapi"
+	"github.com/drycc/signpost/internal/mirror"
 	"github.com/drycc/signpost/internal/obs"
+	"github.com/drycc/signpost/internal/origin"
+	"github.com/drycc/signpost/internal/selection"
 )
 
+// version is set at build time by the release target.
+var version = "dev"
+
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		_, _ = os.Stdout.WriteString("signpostd " + version + "\n")
+		return
+	}
 	logger := obs.NewLogger(os.Stderr, levelFromEnv())
 	if err := run(logger); err != nil {
 		logger.Error("exiting", "error", err)
@@ -38,7 +48,13 @@ func run(logger *slog.Logger) error {
 	logger.Info("configuration loaded",
 		"path", path, "rules", len(cur.Rules), "groups", len(cur.Groups), "mirrors", len(cur.Mirrors))
 
-	handler := httpapi.New(mgr.Current, logger)
+	metrics := obs.NewMetrics()
+	health := selection.NewHealth(cur.Health.Failures, cur.Health.Recover)
+	handler := httpapi.New(mgr.Current, logger,
+		httpapi.WithHealth(health),
+		httpapi.WithMetrics(metrics),
+	)
+
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
@@ -52,6 +68,23 @@ func run(logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go handler.Sessions().Run(ctx)
+
+	checker := &mirror.HealthChecker{
+		Targets: func() map[string]mirror.Mirror {
+			r := mgr.Current()
+			out := make(map[string]mirror.Mirror, len(r.Mirrors))
+			for name, m := range r.Mirrors {
+				out[name] = mirror.New(name, m.BlobBase, m.Weight)
+			}
+			return out
+		},
+		Health:   health,
+		Client:   &http.Client{Transport: origin.DefaultTransport(), Timeout: cur.Health.Timeout},
+		Interval: cur.Health.Interval,
+		Timeout:  cur.Health.Timeout,
+		Log:      logger,
+	}
+	go checker.Run(ctx)
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()

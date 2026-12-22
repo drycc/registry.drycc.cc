@@ -385,3 +385,39 @@ func TestLogsCarryTraceID(t *testing.T) {
 		t.Fatalf("logs contain a credential: %s", f.logs.String())
 	}
 }
+
+func TestUnhealthyMirrorIsSkippedAndRestored(t *testing.T) {
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://objects.example/blob")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}, nil)
+	health := f.handler.Health()
+	for i := 0; i < 3; i++ {
+		health.Observe("m1", false)
+	}
+
+	w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want origin fallback", w.Code)
+	}
+	if f.mirror.count.Load() != 0 {
+		t.Error("unhealthy mirror was probed")
+	}
+	if f.origin.count.Load() != 1 {
+		t.Errorf("origin requests = %d, want 1", f.origin.count.Load())
+	}
+
+	for i := 0; i < 2; i++ {
+		health.Observe("m1", true)
+	}
+	w = f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status after recovery = %d", w.Code)
+	}
+	if f.mirror.count.Load() != 1 {
+		t.Errorf("mirror probes after recovery = %d, want 1", f.mirror.count.Load())
+	}
+	if !strings.HasPrefix(w.Header().Get("Location"), f.mirrorURL) {
+		t.Errorf("Location = %q, want the restored mirror", w.Header().Get("Location"))
+	}
+}
