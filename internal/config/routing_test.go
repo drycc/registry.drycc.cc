@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const minimalRouting = `
@@ -288,5 +289,33 @@ geoip:
 	defer func() { _ = r.Close() }()
 	if r.GeoIP.CountryDB != "/from/env/Country.mmdb" || r.GeoIP.ASNPath != "/from/env/ASN.mmdb" {
 		t.Fatalf("geoip paths = %+v, want the environment overrides", r.GeoIP)
+	}
+}
+
+func TestOriginHeaderTimeout(t *testing.T) {
+	r, err := ParseRouting([]byte(minimalRouting))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Origin.HeaderTimeout, DefaultOriginHeaderTimeout; got != want {
+		t.Errorf("default header timeout = %v, want %v", got, want)
+	}
+
+	withTimeout := strings.Replace(minimalRouting,
+		`allowed_repository_prefixes: ["drycc/"]`,
+		"allowed_repository_prefixes: [\"drycc/\"]\n  header_timeout: 45s", 1)
+	r, err = ParseRouting([]byte(withTimeout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Origin.HeaderTimeout, 45*time.Second; got != want {
+		t.Errorf("configured header timeout = %v, want %v", got, want)
+	}
+
+	bad := strings.Replace(minimalRouting,
+		`allowed_repository_prefixes: ["drycc/"]`,
+		"allowed_repository_prefixes: [\"drycc/\"]\n  header_timeout: -1s", 1)
+	if _, err := ParseRouting([]byte(bad)); err == nil || !strings.Contains(err.Error(), "header_timeout") {
+		t.Fatalf("error = %v, want header_timeout rejection", err)
 	}
 }

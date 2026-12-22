@@ -21,6 +21,10 @@ origin:
     - drycc-addons/
   # The origin's signed blob URL expires quickly; keep this below that lifetime.
   signed_url_ttl: 4m
+  # How long to wait for the origin's response headers, including finalizing a
+  # large blob upload. Default 2m; the previous fixed 15s was too short for
+  # GHCR's large-layer uploads.
+  header_timeout: 2m
 
 # Mirrors are object storage endpoints. Each one only has to serve
 # GET <blob_base><hex>. Weight is used by sticky-round-robin groups.

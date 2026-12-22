@@ -15,9 +15,10 @@ import (
 
 // SyncOrigin is the origin as the sync worker reads it.
 type SyncOrigin struct {
-	Registry                  string   `yaml:"registry"`
-	TokenURL                  string   `yaml:"token_url"`
-	AllowedRepositoryPrefixes []string `yaml:"allowed_repository_prefixes"`
+	Registry                  string        `yaml:"registry"`
+	TokenURL                  string        `yaml:"token_url"`
+	AllowedRepositoryPrefixes []string      `yaml:"allowed_repository_prefixes"`
+	HeaderTimeout             time.Duration `yaml:"header_timeout"`
 }
 
 // QueueConfig names the local SQLite queue file.
@@ -153,6 +154,9 @@ func ParseSync(data []byte) (*Sync, error) {
 }
 
 func (s *Sync) applyDefaults() {
+	if s.Origin.HeaderTimeout == 0 {
+		s.Origin.HeaderTimeout = DefaultOriginHeaderTimeout
+	}
 	if s.Limits.UploadConcurrency == 0 {
 		s.Limits.UploadConcurrency = 4
 	}
@@ -191,6 +195,9 @@ func (s *Sync) Validate() error {
 	}
 	if err := checkRepositoryPrefixes(s.Origin.AllowedRepositoryPrefixes); err != nil {
 		add("origin.allowed_repository_prefixes: %v", err)
+	}
+	if s.Origin.HeaderTimeout <= 0 {
+		add("origin.header_timeout: must be positive")
 	}
 	if s.Reconcile.Interval <= 0 {
 		add("reconcile.interval: must be positive")

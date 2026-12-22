@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drycc/signpost/internal/config"
 )
@@ -126,5 +127,14 @@ func TestIsRepositoryAllowedMultiplePrefixes(t *testing.T) {
 		if got := IsRepositoryAllowed(prefixes, tc.repo); got != tc.want {
 			t.Errorf("IsRepositoryAllowed(%q) = %v, want %v", tc.repo, got, tc.want)
 		}
+	}
+}
+
+func TestTransportHeaderTimeout(t *testing.T) {
+	if got, want := Transport(45*time.Second).ResponseHeaderTimeout, 45*time.Second; got != want {
+		t.Errorf("ResponseHeaderTimeout = %v, want %v", got, want)
+	}
+	if got, want := DefaultTransport().ResponseHeaderTimeout, config.DefaultOriginHeaderTimeout; got != want {
+		t.Errorf("default ResponseHeaderTimeout = %v, want %v", got, want)
 	}
 }

@@ -32,12 +32,19 @@ const (
 // cached, independent of the configured value.
 const MaxSignedURLTTL = 4 * time.Minute
 
+// DefaultOriginHeaderTimeout bounds waiting for the origin's response headers
+// when origin.header_timeout is not set. Large blob uploads can take longer
+// than a few seconds for the origin to finalize, so the default leaves room
+// while still failing fast on a dead origin.
+const DefaultOriginHeaderTimeout = 2 * time.Minute
+
 // Origin is the authoritative registry configuration.
 type Origin struct {
 	Registry                  string        `yaml:"registry"`
 	TokenURL                  string        `yaml:"token_url"`
 	AllowedRepositoryPrefixes []string      `yaml:"allowed_repository_prefixes"`
 	SignedURLTTL              time.Duration `yaml:"signed_url_ttl"`
+	HeaderTimeout             time.Duration `yaml:"header_timeout"`
 }
 
 // Mirror is one object-storage endpoint that serves blobs by digest.
@@ -247,6 +254,9 @@ func (r *Routing) applyDefaults() {
 	if r.Origin.SignedURLTTL == 0 {
 		r.Origin.SignedURLTTL = MaxSignedURLTTL
 	}
+	if r.Origin.HeaderTimeout == 0 {
+		r.Origin.HeaderTimeout = DefaultOriginHeaderTimeout
+	}
 	if r.Health.Interval == 0 {
 		r.Health.Interval = 30 * time.Second
 	}
@@ -299,6 +309,9 @@ func (r *Routing) Validate() error {
 	}
 	if r.Origin.SignedURLTTL < 0 {
 		add("origin.signed_url_ttl: must not be negative")
+	}
+	if r.Origin.HeaderTimeout <= 0 {
+		add("origin.header_timeout: must be positive")
 	}
 
 	for name, m := range r.Mirrors {

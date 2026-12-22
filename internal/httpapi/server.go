@@ -101,7 +101,7 @@ func New(cfg func() *config.Routing, log *slog.Logger, opts ...Option) *Handler 
 	cur := cfg()
 	health := selection.NewHealth(cur.Health.Failures, cur.Health.Recover)
 	probeHTTP := &http.Client{Transport: origin.DefaultTransport(), Timeout: origin.ProbeTimeout}
-	originTransport := origin.DefaultTransport()
+	originTransport := origin.Transport(cur.Origin.HeaderTimeout)
 	originBlob := &http.Client{
 		Transport: originTransport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {

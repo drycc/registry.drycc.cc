@@ -14,6 +14,7 @@ origin:
     - drycc/
     - drycc-addons/
   signed_url_ttl: 4m
+  header_timeout: 2m
 
 # RustFS serves the bucket by key only; the anonymous policy grants GetObject
 # and nothing else, so a key can be read but the bucket cannot be listed.

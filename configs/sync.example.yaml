@@ -24,6 +24,8 @@ origin:
   allowed_repository_prefixes:
     - drycc/
     - drycc-addons/
+  # Response-header timeout for origin requests, including large blob downloads.
+  header_timeout: 2m
 
 reconcile:
   interval: 1h

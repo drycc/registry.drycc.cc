@@ -20,6 +20,7 @@ origin:
   allowed_repository_prefixes:
     - drycc/
     - drycc-addons/
+  header_timeout: 2m
 
 reconcile:
   interval: 1m

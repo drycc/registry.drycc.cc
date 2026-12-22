@@ -72,11 +72,12 @@ func run(logger *slog.Logger, dryRun bool) error {
 			Registry:                  cfg.Origin.Registry,
 			TokenURL:                  cfg.Origin.TokenURL,
 			AllowedRepositoryPrefixes: cfg.Origin.AllowedRepositoryPrefixes,
+			HeaderTimeout:             cfg.Origin.HeaderTimeout,
 		}
 	}
 	// The sync worker follows the origin's redirect to the signed URL, so it
 	// uses a client that does not stop at the redirect.
-	followClient := &http.Client{Transport: origin.DefaultTransport()}
+	followClient := &http.Client{Transport: origin.Transport(cfg.Origin.HeaderTimeout)}
 	metrics := obs.NewMetrics()
 	metrics.Predeclare(sortedTargetNames(cfg.Targets))
 	worker := &sync.Worker{
@@ -122,7 +123,7 @@ func run(logger *slog.Logger, dryRun bool) error {
 	logger.Info("sync worker started",
 		"path", path, "targets", len(targets), "queue", cfg.Queue.Path,
 		"concurrency", cfg.Limits.UploadConcurrency, "origin_qps", cfg.Limits.OriginQPS,
-		"dry_run", dryRun)
+		"header_timeout", cfg.Origin.HeaderTimeout, "dry_run", dryRun)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)

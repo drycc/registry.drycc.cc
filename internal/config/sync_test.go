@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 const syncWithAuth = `
@@ -108,5 +109,26 @@ targets:
 `
 	if _, err := ParseSync([]byte(data)); err == nil || !strings.Contains(err.Error(), "secret_key") {
 		t.Fatalf("error = %v, want missing secret_key", err)
+	}
+}
+
+func TestSyncOriginHeaderTimeout(t *testing.T) {
+	cfg, err := ParseSync([]byte(fmt.Sprintf(syncWithAuth, "key", "secret")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.Origin.HeaderTimeout, DefaultOriginHeaderTimeout; got != want {
+		t.Errorf("default header timeout = %v, want %v", got, want)
+	}
+
+	custom := strings.Replace(fmt.Sprintf(syncWithAuth, "key", "secret"),
+		`allowed_repository_prefixes: ["drycc/"]`,
+		"allowed_repository_prefixes: [\"drycc/\"]\n  header_timeout: 30s", 1)
+	cfg, err = ParseSync([]byte(custom))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.Origin.HeaderTimeout, 30*time.Second; got != want {
+		t.Errorf("configured header timeout = %v, want %v", got, want)
 	}
 }

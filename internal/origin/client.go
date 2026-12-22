@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/drycc/signpost/internal/config"
 )
@@ -29,11 +30,20 @@ func New(cfg func() config.Origin, httpClient *http.Client) *Client {
 	return &Client{cfg: cfg, http: httpClient}
 }
 
-// DefaultTransport returns the transport used for origin requests. Header
-// timeouts are bounded; body streaming is paced by the client.
+// DefaultTransport returns the origin transport with the default header timeout.
 func DefaultTransport() *http.Transport {
+	return Transport(config.DefaultOriginHeaderTimeout)
+}
+
+// Transport returns the transport used for origin requests. Header timeouts
+// are bounded by headerTimeout (zero uses the default); body streaming is
+// paced by the client.
+func Transport(headerTimeout time.Duration) *http.Transport {
+	if headerTimeout <= 0 {
+		headerTimeout = config.DefaultOriginHeaderTimeout
+	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = HeaderTimeout
+	t.ResponseHeaderTimeout = headerTimeout
 	t.ExpectContinueTimeout = ExpectContinueTimeout
 	return t
 }

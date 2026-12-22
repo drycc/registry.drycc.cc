@@ -224,7 +224,7 @@ validated before it reaches a URL or a bucket name.
 |---|---|
 | `/token` per client address | 10 requests/second, burst 50 |
 | Mirror probe timeout | 3 seconds |
-| Origin request timeout, headers | 15 seconds |
+| Origin request timeout, headers | 2 minutes by default (`origin.header_timeout`, configurable in `routing.yaml` and `sync.yaml`) |
 | Origin request timeout, body read | 5 minutes |
 | Mirror probe concurrency per mirror | 32 (enforced in the probe cache) |
 | Redirect body | Fixed, small |
@@ -332,6 +332,7 @@ origin:
     - drycc/
     - drycc-addons/
   signed_url_ttl: 4m
+  header_timeout: 2m
 
 mirrors:
   aliyun_cn:
