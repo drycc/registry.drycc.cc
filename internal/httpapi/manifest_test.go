@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/drycc/signpost/internal/obs"
 )
 
 const (
@@ -250,5 +253,162 @@ func TestManifestPutEnqueuesIndexChildren(t *testing.T) {
 		if c.Kind != KindManifest || c.Target != "t1" {
 			t.Errorf("unexpected job %+v", c)
 		}
+	}
+}
+
+func TestLargeManifestIsServedWholeNotCached(t *testing.T) {
+	previous := maxManifestSize
+	maxManifestSize = 64
+	t.Cleanup(func() { maxManifestSize = previous })
+
+	payload := strings.Repeat("m", 500)
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", testManifestType)
+		w.Header().Set("Docker-Content-Digest", testManifestDigest)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(payload))
+	}, nil)
+	url := "https://registry.example/v2/drycc/app/manifests/" + testManifestDigest
+	for i := 0; i < 2; i++ {
+		w := f.do(t, http.MethodGet, url, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d", w.Code)
+		}
+		if w.Body.Len() != len(payload) {
+			t.Fatalf("body length = %d, want %d (truncated manifest)", w.Body.Len(), len(payload))
+		}
+	}
+	if f.origin.count.Load() != 2 {
+		t.Errorf("origin requests = %d, want 2 (an oversized manifest is not cached)", f.origin.count.Load())
+	}
+}
+
+func TestLargeManifestPutIsForwardedWhole(t *testing.T) {
+	previous := maxManifestSize
+	maxManifestSize = 64
+	t.Cleanup(func() { maxManifestSize = previous })
+
+	payload := strings.Repeat("p", 500)
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	}, nil)
+	w := f.doWithBody(t, http.MethodPut, "https://registry.example/v2/drycc/app/manifests/v1", payload, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d", w.Code)
+	}
+	got := f.origin.last(t)
+	if len(got.Body) != len(payload) {
+		t.Fatalf("origin received %d bytes, want %d (truncated body)", len(got.Body), len(payload))
+	}
+}
+
+func TestMetricsRefusesProxiedRequests(t *testing.T) {
+	f := newP2(t, nil, nil)
+	f.handler.metrics = obs.NewMetrics()
+	// A request through the reverse proxy arrives from loopback but carries the
+	// proxy's forwarding header.
+	req := httptest.NewRequest(http.MethodGet, "https://registry.example/metrics", nil)
+	req.RemoteAddr = "127.0.0.1:40000"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("proxied /metrics = %d, want 404", w.Code)
+	}
+
+	// A direct loopback request without forwarding headers is served.
+	req = httptest.NewRequest(http.MethodGet, "https://registry.example/metrics", nil)
+	req.RemoteAddr = "127.0.0.1:40001"
+	w = httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("direct /metrics = %d, want 200", w.Code)
+	}
+}
+
+func TestManifestPutInvalidatesTagCache(t *testing.T) {
+	var digest = "sha256:" + strings.Repeat("1", 64)
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", testManifestType)
+		w.Header().Set("Docker-Content-Digest", digest)
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write([]byte(digest))
+		}
+	}, nil)
+
+	url := "https://registry.example/v2/drycc/app/manifests/v1"
+	if w := f.do(t, http.MethodGet, url, nil); w.Code != http.StatusOK || w.Body.String() != digest {
+		t.Fatalf("first GET = %d %q", w.Code, w.Body.String())
+	}
+	// A push of a new digest under the same tag must be visible immediately.
+	digest = "sha256:" + strings.Repeat("2", 64)
+	if w := f.doWithBody(t, http.MethodPut, url, digest, map[string]string{"Content-Type": testManifestType}); w.Code != http.StatusOK && w.Code != http.StatusCreated {
+		t.Fatalf("PUT = %d", w.Code)
+	}
+	w := f.do(t, http.MethodGet, url, nil)
+	if w.Code != http.StatusOK || w.Body.String() != digest {
+		t.Fatalf("GET after push = %d %q, want the new digest", w.Code, w.Body.String())
+	}
+}
+
+func TestOrigin5xxBecomes502(t *testing.T) {
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	if w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/manifests/v1", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("manifest GET from a failing origin = %d, want 502", w.Code)
+	}
+	if w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/tags/list", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("tags list from a failing origin = %d, want 502", w.Code)
+	}
+	digest := "sha256:" + strings.Repeat("a", 64)
+	if w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+digest, nil); w.Code != http.StatusBadGateway {
+		t.Errorf("blob GET from a failing origin = %d, want 502", w.Code)
+	}
+}
+
+func TestCanceledClientDoesNotBlameMirror(t *testing.T) {
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://objects.example/blob")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil).WithContext(ctx)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want the mirror redirect even though the client left", w.Code)
+	}
+	if !strings.HasPrefix(w.Header().Get("Location"), f.mirrorURL) {
+		t.Fatalf("Location = %q, want the mirror", w.Header().Get("Location"))
+	}
+	if f.handler.Probes().Open("m1") {
+		t.Fatal("a canceled client opened the breaker")
+	}
+}
+
+func TestMetricsCarryRuleAndBackend(t *testing.T) {
+	f := newP2(t, nil, nil)
+	f.handler.metrics = obs.NewMetrics()
+	if w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil); w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d", w.Code)
+	}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://registry.example/metrics", nil)
+	req.RemoteAddr = "127.0.0.1:40002"
+	f.handler.ServeHTTP(recorder, req)
+	body := recorder.Body.String()
+	if !strings.Contains(body, `rule="rules[1]"`) {
+		t.Errorf("request metrics carry no rule label:\n%s", body)
+	}
+	if !strings.Contains(body, `backend="m1"`) {
+		t.Errorf("request metrics carry no backend label:\n%s", body)
 	}
 }

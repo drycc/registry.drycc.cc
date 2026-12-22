@@ -177,7 +177,7 @@ PUT   <local session>?digest=  -> streamed, completed, digest compared
 4. origin fallback:
        GET the origin blob without following redirects
        capture Location (a signed URL) and return it as 307
-5. origin unreachable -> 502
+5. origin unreachable, or an origin 5xx on a read path -> 502
 ```
 
 Probe cache rules:
@@ -225,11 +225,12 @@ validated before it reaches a URL or a bucket name.
 | Mirror probe timeout | 3 seconds |
 | Origin request timeout, headers | 15 seconds |
 | Origin request timeout, body read | 5 minutes |
-| Mirror probe concurrency per mirror | 32 |
+| Mirror probe concurrency per mirror | 32 (enforced in the probe cache) |
 | Redirect body | Fixed, small |
 
 A request exceeding a timeout fails as a probe failure and the breaker counts
-it. Timeouts are configuration. The per-address `/token` rate is fixed at the
+it; a client that cancels its own request is never counted against a mirror.
+Traffic is added after the last rule, and never after the origin. Timeouts are configuration. The per-address `/token` rate is fixed at the
 documented 10 per second with a burst of 50; the routing file does not carry a
 limit block yet.
 
@@ -278,6 +279,10 @@ GET|HEAD <blob_base><hex>  ->  200 present, 404 absent
 | Range requests supported | Clients fetch layers in parallel and resume |
 | Bucket listing denied | Keys are content addresses and must not be enumerable |
 | Provider-native HTTPS endpoint | No certificate or custom domain to operate |
+
+ListBucket is denied to public readers; the operator credentials used by
+`signctl restore` and the restore drill may list the backup prefix, which is
+how the tag snapshots are discovered.
 
 A mirror may be fronted by a CDN later; if one is introduced, it must exclude
 the `rid` query parameter from the cache key, cache blobs with a long TTL, and
@@ -431,7 +436,7 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
   last_error  TEXT,
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
-  PRIMARY KEY (digest, target)
+  PRIMARY KEY (digest, target, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_ready
   ON sync_jobs(status, next_try_at, priority DESC);
@@ -440,8 +445,11 @@ CREATE INDEX IF NOT EXISTS idx_ready
 `repo` is the repository path from the request, recorded when the job is
 enqueued so the worker can fetch the blob by digest without any further lookup.
 `kind` distinguishes a blob copy from a manifest backup, and `tag` carries the
-tag whose snapshot a manifest job writes. A manifest job for an index enqueues
-one job per child manifest; a job for an image manifest enqueues its blobs.
+tag whose snapshot a manifest job writes; it is part of the primary key so two
+tags that point at one digest each keep their own snapshot row. A manifest job
+for an index enqueues one job per child manifest; a job for an image manifest
+enqueues its blobs. Enqueue is idempotent for a live row and revives a `dead`
+row, keeping the repository recorded first.
 
 - Enqueue is `INSERT ... ON CONFLICT (digest, target) DO NOTHING`.
 - Claim is a single transaction that marks rows running.
@@ -464,8 +472,16 @@ Constraints:
 - Do not use the SDK transfer manager.
 - Do not validate with ETag; the digest is the only identity.
 - Global upload concurrency defaults to 4; origin request rate defaults to 80
-  per second.
-- Targets retry independently.
+  per second. The claim loop keeps claiming while jobs are in flight and is
+  bounded by a slot per upload, so one slow target does not stop the others.
+- Pull tokens are cached until shortly before the origin expires them, and a
+  401 from the origin drops the cached token and retries once.
+- Targets retry independently. A dry run reports what it would do and leaves
+  the queue row running, so the next real start releases it.
+- The redirector's probe cache lives in a different process, so the worker's
+  "warm the probe cache" step only helps an embedded worker; a probe miss
+  recorded by the redirector is re-probed after `probe.ttl_missing` (10
+  minutes) once the blob is in the bucket.
 
 ### 9.4 Reconciliation
 
@@ -497,8 +513,10 @@ providers costs nothing and makes any surviving provider sufficient for a
 restore. These keys are recovery data; clients never request them.
 
 Restore pushes the backed-up content into any OCI Distribution compliant
-registry, in dependency order: blobs, then child manifests, then the index or
-image manifest under its tag. A registry rejects a manifest whose blobs are
+registry, in dependency order: blobs, then child manifests deepest first, then
+the index or image manifest under its tag. Tag discovery lists the
+`tags/` prefix, which is allowed for the operator credentials the drill uses;
+public access to a bucket still denies listing and reads by key only. A registry rejects a manifest whose blobs are
 missing, so the order is mandatory. `signctl restore` performs this and
 takes the target registry as an argument.
 

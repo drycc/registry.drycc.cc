@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,5 +314,75 @@ func TestTargetNamesAreStable(t *testing.T) {
 	got := f.worker.TargetNames()
 	if len(got) != 2 || got[0] != "t0" || got[1] != "t1" {
 		t.Fatalf("TargetNames = %v", got)
+	}
+}
+
+func TestWorkerRefreshesTokenOn401(t *testing.T) {
+	f := newWorkerFixture(t)
+	ctx := context.Background()
+	f.origin.blobs[layerDigest] = []byte("bytes")
+
+	// The origin issues a token that is immediately stale, then a good one.
+	var tokenCalls, blobCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/token":
+			n := tokenCalls.Add(1)
+			_, _ = fmt.Fprintf(w, `{"token":"token-%d","expires_in":300}`, n)
+		case strings.Contains(r.URL.Path, "/blobs/"):
+			if blobCalls.Add(1) == 1 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if r.Method == http.MethodHead {
+				w.Header().Set("Content-Length", fmt.Sprint(len(f.origin.blobs[layerDigest])))
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(f.origin.blobs[layerDigest])
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	f.worker.Origin = origin.New(func() config.Origin {
+		return config.Origin{Registry: server.URL, TokenURL: server.URL + "/token", AllowedRepositoryPrefix: "drycc/"}
+	}, server.Client())
+
+	if err := f.queue.Enqueue(ctx, layerDigest, "drycc/app", "t1", PriorityNormal); err != nil {
+		t.Fatal(err)
+	}
+	job := f.claimOne(t)
+	if err := f.worker.Process(ctx, job); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	if tokenCalls.Load() != 2 {
+		t.Errorf("token requests = %d, want 2 (one refresh after 401)", tokenCalls.Load())
+	}
+}
+
+func TestDryRunLeavesQueueRowRunning(t *testing.T) {
+	f := newWorkerFixture(t)
+	ctx := context.Background()
+	f.worker.DryRun = true
+	if err := f.queue.Enqueue(ctx, layerDigest, "drycc/app", "t1", PriorityNormal); err != nil {
+		t.Fatal(err)
+	}
+	job := f.claimOne(t)
+	f.worker.handle(ctx, job)
+
+	rows, err := f.queue.Status(ctx, layerDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Status != StatusRunning {
+		t.Fatalf("status after dry run = %q, want running so the next start releases it", rows[0].Status)
+	}
+	if err := f.queue.RequeueRunning(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := f.queue.Claim(ctx, 1); len(jobs) != 1 {
+		t.Fatal("job lost after a dry run")
 	}
 }

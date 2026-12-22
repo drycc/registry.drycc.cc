@@ -247,3 +247,42 @@ func TestWarmMakesPresentImmediately(t *testing.T) {
 		t.Fatalf("result = %v, want present", got)
 	}
 }
+
+func TestProbeConcurrencyIsBoundedPerBackend(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := testCache(&now)
+	var current, peak atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{}, MaxConcurrentPerBackend*2)
+	fn := func(context.Context) Result {
+		n := current.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		started <- struct{}{}
+		<-release
+		current.Add(-1)
+		return Present
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < MaxConcurrentPerBackend*2; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c.Probe(context.Background(), "m", time.Duration(i).String(), fn)
+		}(i)
+	}
+	// Everything that can start has started; release and let the rest run.
+	for i := 0; i < MaxConcurrentPerBackend; i++ {
+		<-started
+	}
+	close(release)
+	wg.Wait()
+	if peak.Load() > MaxConcurrentPerBackend {
+		t.Fatalf("peak concurrency = %d, want at most %d", peak.Load(), MaxConcurrentPerBackend)
+	}
+}

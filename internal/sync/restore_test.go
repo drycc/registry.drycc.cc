@@ -71,6 +71,7 @@ func newRestoreFixture(t *testing.T) (*fakeS3, *fakeRegistry, *Restore) {
 const (
 	configDigest   = "sha256:" + "4444444444444444444444444444444444444444444444444444444444444444"
 	childManDigest = "sha256:" + "5555555555555555555555555555555555555555555555555555555555555555"
+	innerDigest    = "sha256:" + "6666666666666666666666666666666666666666666666666666666666666666"
 )
 
 func imageManifestJSON() []byte {
@@ -168,6 +169,46 @@ func TestRestorePushesIndexChildrenFirst(t *testing.T) {
 	}
 	if order[0] != childManDigest || order[1] != "v1" {
 		t.Fatalf("manifest order = %v, want child by digest then v1", order)
+	}
+}
+
+func TestRestoreNestedIndexChildrenBeforeParents(t *testing.T) {
+	fake, registry, restore := newRestoreFixture(t)
+	image := imageManifestJSON()
+	inner := []byte(fmt.Sprintf(`{
+	  "schemaVersion": 2,
+	  "mediaType": "application/vnd.oci.image.index.v1+json",
+	  "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": %q, "size": %d}]
+	}`, childManDigest, len(image)))
+	top := []byte(fmt.Sprintf(`{
+	  "schemaVersion": 2,
+	  "mediaType": "application/vnd.oci.image.index.v1+json",
+	  "manifests": [{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": %q, "size": %d}]
+	}`, innerDigest, len(inner)))
+
+	seedBackup(t, fake, testManifestDigest, top)
+	for digest, body := range map[string][]byte{innerDigest: inner, childManDigest: image} {
+		fake.objects["/b/registry/manifests/sha256/"+strings.TrimPrefix(digest, "sha256:")] = body
+		fake.objects["/b/registry/manifests/sha256/"+strings.TrimPrefix(digest, "sha256:")+".type"] = []byte("application/vnd.oci.image.index.v1+json")
+	}
+
+	if err := restore.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, call := range registry.all() {
+		if call.Method == http.MethodPut && strings.Contains(call.Path, "/manifests/") {
+			order = append(order, call.Path[strings.LastIndex(call.Path, "/")+1:])
+		}
+	}
+	want := []string{childManDigest, innerDigest, "v1"}
+	if len(order) != len(want) {
+		t.Fatalf("manifest order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("manifest order = %v, want %v", order, want)
+		}
 	}
 }
 

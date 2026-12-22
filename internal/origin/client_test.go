@@ -2,6 +2,7 @@ package origin
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/drycc/signpost/internal/config"
@@ -58,6 +59,26 @@ func TestTokenURLIgnoresRequestHostInput(t *testing.T) {
 	}
 }
 
+func TestIsTagAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		ref  string
+		want bool
+	}{
+		{"v1.2.3", true},
+		{"latest", true},
+		{"sha256-abc", true},
+		{"_internal", true},
+		{"../etc", false},
+		{"a/b", false},
+		{"", false},
+		{strings.Repeat("a", 129), false},
+	} {
+		if got := IsTagAllowed(tc.ref); got != tc.want {
+			t.Errorf("IsTagAllowed(%q) = %v, want %v", tc.ref, got, tc.want)
+		}
+	}
+}
+
 func TestIsRepositoryAllowed(t *testing.T) {
 	for _, tc := range []struct {
 		repo string
@@ -68,6 +89,17 @@ func TestIsRepositoryAllowed(t *testing.T) {
 		{"drycc/", false},
 		{"other/controller", false},
 		{"drycc", false},
+		{"drycc/../other", false},
+		{"drycc//other", false},
+		{"drycc/other/", false},
+		{"drycc/.", false},
+		{"drycc/a/../b", false},
+		{"drycc/a b", false},
+		{"drycc/%2e%2e/other", false},
+		{"drycc/%252e%252e/other", false},
+		{"drycc/App", false},
+		{"drycc/a_b/c-d.e", true},
+		{"drycc/a__b", true},
 	} {
 		if got := IsRepositoryAllowed("drycc/", tc.repo); got != tc.want {
 			t.Errorf("IsRepositoryAllowed(%q) = %v, want %v", tc.repo, got, tc.want)

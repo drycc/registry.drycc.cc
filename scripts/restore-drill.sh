@@ -41,8 +41,11 @@ echo "starting scratch registry on 127.0.0.1:$RESTORE_PORT"
 curl -sf --retry-connrefused --retry 60 --retry-delay 1 -o /dev/null "http://127.0.0.1:$RESTORE_PORT/v2/"
 
 echo "restoring $REPO_PREFIX from the backup"
+started=$(date +%s)
 "$work/signctl" restore --config "$SYNC_CONFIG" \
 	--to "http://127.0.0.1:$RESTORE_PORT" --repo-prefix "$REPO_PREFIX"
+restore_seconds=$(( $(date +%s) - started ))
+echo "restore time: ${restore_seconds}s"
 
 echo "comparing digests"
 failures=0
@@ -58,7 +61,18 @@ while read -r repo_tag; do
 	fi
 done < <("$work/signctl" list-backup --config "$SYNC_CONFIG" --repo-prefix "$REPO_PREFIX")
 
-echo "tags checked: $tags, mismatches: $failures"
+# A restored image must also be pullable, not only digest-equal.
+if [ "$failures" -eq 0 ] && [ "$tags" -gt 0 ]; then
+	first="$(tail -n 1 <<< "$("$work/signctl" list-backup --config "$SYNC_CONFIG" --repo-prefix "$REPO_PREFIX")")"
+	if [ -n "$first" ]; then
+		if ! crane pull "127.0.0.1:$RESTORE_PORT/$first" "$work/pulled.tar" >/dev/null; then
+			echo "FAILED to pull restored image $first" >&2
+			failures=$((failures + 1))
+		fi
+	fi
+fi
+
+echo "tags checked: $tags, mismatches: $failures, restore time: ${restore_seconds}s"
 if [ "$tags" -eq 0 ]; then
 	echo "the backup held no tags under $REPO_PREFIX" >&2
 	exit 1

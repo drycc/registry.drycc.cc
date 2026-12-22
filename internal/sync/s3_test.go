@@ -123,10 +123,7 @@ func newFakeS3(t *testing.T) (*fakeS3, *S3Writer) {
 	client := s3.NewFromConfig(aws.Config{
 		Region:      "us-east-1",
 		Credentials: credentials.NewStaticCredentialsProvider("key", "secret", ""),
-	}, func(o *s3.Options) {
-		o.BaseEndpoint = aws.String(server.URL)
-		o.UsePathStyle = true
-	})
+	}, clientOptions(server.URL, true))
 	return fake, NewS3Writer(client, "b", "registry/")
 }
 
@@ -155,6 +152,27 @@ func TestPutSetsContentLengthAndNeverChunks(t *testing.T) {
 	}
 	if !bytes.Equal(fake.objects["/b/registry/sha256/abc"], payload) {
 		t.Errorf("stored body = %q", fake.objects["/b/registry/sha256/abc"])
+	}
+}
+
+// nonSeekable hides the Seeker interface, like a network stream.
+type nonSeekable struct{ io.Reader }
+
+func TestPutStreamsNonSeekableBody(t *testing.T) {
+	fake, writer := newFakeS3(t)
+	payload := []byte("streamed without buffering")
+	if err := writer.Put(context.Background(), "registry/sha256/stream", nonSeekable{bytes.NewReader(payload)}, int64(len(payload)), ""); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.all()
+	if len(got) != 1 {
+		t.Fatalf("requests = %d, want 1", len(got))
+	}
+	if got[0].ContentLength != int64(len(payload)) || len(got[0].TransferEncoding) != 0 {
+		t.Errorf("content-length = %d, transfer-encoding = %v", got[0].ContentLength, got[0].TransferEncoding)
+	}
+	if !bytes.Equal(fake.objects["/b/registry/sha256/stream"], payload) {
+		t.Errorf("stored body = %q", fake.objects["/b/registry/sha256/stream"])
 	}
 }
 

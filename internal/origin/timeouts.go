@@ -11,4 +11,8 @@ const (
 	ExpectContinueTimeout = time.Second
 	// ProbeTimeout bounds one mirror probe.
 	ProbeTimeout = 3 * time.Second
+	// BodyIdleTimeout bounds one read of an origin response body. A stream
+	// that keeps making progress is never cut, and its total size is not a
+	// limit.
+	BodyIdleTimeout = 5 * time.Minute
 )

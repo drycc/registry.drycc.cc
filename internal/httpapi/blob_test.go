@@ -414,3 +414,47 @@ func TestUnhealthyMirrorIsSkippedAndRestored(t *testing.T) {
 		t.Errorf("Location = %q, want the restored mirror", w.Header().Get("Location"))
 	}
 }
+
+func TestOpenBreakerSkipsCachedPresentDigest(t *testing.T) {
+	var mode atomic.Value
+	mode.Store("200")
+	f := newP2(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://objects.example/blob")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		if mode.Load().(string) == "500" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	// The first digest is confirmed present and cached.
+	w := f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil)
+	if w.Code != http.StatusTemporaryRedirect || !strings.HasPrefix(w.Header().Get("Location"), f.mirrorURL) {
+		t.Fatalf("first digest = %d %q, want the mirror", w.Code, w.Header().Get("Location"))
+	}
+
+	// Five failures on another digest open the breaker.
+	mode.Store("500")
+	other := "sha256:" + strings.Repeat("b", 64)
+	for i := 0; i < 5; i++ {
+		f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+other, nil)
+	}
+	if !f.handler.Probes().Open("m1") {
+		t.Fatal("breaker did not open")
+	}
+
+	// The cached digest must now be skipped as well: the mirror is removed
+	// from selection while the breaker is open.
+	w = f.do(t, http.MethodGet, "https://registry.example/v2/drycc/app/blobs/"+testDigest, nil)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status with open breaker = %d", w.Code)
+	}
+	if strings.HasPrefix(w.Header().Get("Location"), f.mirrorURL) {
+		t.Fatalf("cached digest still redirected to a mirror with an open breaker: %q", w.Header().Get("Location"))
+	}
+	if f.origin.count.Load() == 0 {
+		t.Error("request did not fall back to the origin")
+	}
+}

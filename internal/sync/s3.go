@@ -10,10 +10,12 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/middleware"
 
 	"github.com/drycc/signpost/internal/config"
 )
@@ -64,13 +66,24 @@ func NewTarget(ctx context.Context, name string, t config.Target) (*S3Writer, er
 		}
 		awsCfg = loaded
 	}
-	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
-		if t.Endpoint != "" {
-			o.BaseEndpoint = aws.String(t.Endpoint)
-		}
-		o.UsePathStyle = t.PathStyle
-	})
+	client := s3.NewFromConfig(awsCfg, clientOptions(t.Endpoint, t.PathStyle))
 	return NewS3Writer(client, t.Bucket, t.Prefix), nil
+}
+
+// ClientOptions returns the S3 client options used for every target: the
+// configured endpoint and path style, and an unsigned payload so a stream is
+// sent without being buffered to compute a payload hash. The body is still
+// covered by the transport's integrity and by the digest the caller knows.
+func clientOptions(endpoint string, pathStyle bool) func(*s3.Options) {
+	return func(o *s3.Options) {
+		if endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+		}
+		o.UsePathStyle = pathStyle
+		o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+			return v4.AddUnsignedPayloadMiddleware(stack)
+		})
+	}
 }
 
 // Put writes one object with an explicit Content-Length. Objects above the
@@ -80,19 +93,12 @@ func (w *S3Writer) Put(ctx context.Context, key string, body io.Reader, size int
 		return fmt.Errorf("size of %s is unknown", key)
 	}
 	if size <= multipartThreshold {
-		// The signer needs a seekable body, so a small object is read once into
-		// a bounded buffer. A larger object streams part by part below.
-		buffer, err := io.ReadAll(io.LimitReader(body, size))
-		if err != nil {
-			return fmt.Errorf("read %s: %w", key, err)
-		}
-		if int64(len(buffer)) != size {
-			return fmt.Errorf("read %s: expected %d bytes, got %d", key, size, len(buffer))
-		}
+		// The body streams straight through: the client signs an unsigned
+		// payload, so the object is never held in memory.
 		input := &s3.PutObjectInput{
 			Bucket:        aws.String(w.bucket),
 			Key:           aws.String(key),
-			Body:          bytes.NewReader(buffer),
+			Body:          body,
 			ContentLength: aws.Int64(size),
 		}
 		if contentType != "" {

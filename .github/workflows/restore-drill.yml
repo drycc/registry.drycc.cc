@@ -21,10 +21,21 @@ jobs:
           go-version: '1.27'
           cache: true
 
+      - name: install crane
+        run: |
+          go install github.com/google/go-containerregistry/cmd/crane@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: write sync configuration
+        run: printf '%s' "$SYNC_CONFIG" > "$RUNNER_TEMP/sync.yaml"
+        env:
+          SYNC_CONFIG: ${{ secrets.SYNC_CONFIG }}
+
       - name: restore drill
         run: make test-restore
         env:
-          SYNC_CONFIG: ${{ secrets.SYNC_CONFIG }}
+          SYNC_CONFIG: ${{ runner.temp }}/sync.yaml
+          CONTAINER_RUNTIME: docker
           ALIYUN_ACCESS_KEY_ID: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
           ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}

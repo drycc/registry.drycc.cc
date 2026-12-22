@@ -10,6 +10,7 @@ import (
 	"github.com/drycc/signpost/internal/config"
 	"github.com/drycc/signpost/internal/mirror"
 	"github.com/drycc/signpost/internal/obs"
+	"github.com/drycc/signpost/internal/origin"
 	"github.com/drycc/signpost/internal/probe"
 	"github.com/drycc/signpost/internal/proxy"
 	"github.com/drycc/signpost/internal/rules"
@@ -32,6 +33,10 @@ func (h *Handler) handleBlob(w http.ResponseWriter, r *http.Request, repo, diges
 	}
 	ip := clientAddr(r)
 	group, ruleID := cfg.Match(r.Context(), ip, repo)
+	route, _ := obs.RouteInfoFrom(r.Context())
+	if route != nil {
+		route.Rule = ruleID
+	}
 
 	if group != rules.TargetOrigin {
 		for _, member := range cfg.Members(group, ip.String()) {
@@ -42,16 +47,28 @@ func (h *Handler) handleBlob(w http.ResponseWriter, r *http.Request, repo, diges
 			if !h.health.Healthy(member.Name) {
 				continue
 			}
+			// An open breaker removes the mirror from selection even when the
+			// digest is already known to be present there.
+			if h.probes.Open(member.Name) {
+				continue
+			}
 			m := mirror.New(member.Name, mcfg.BlobBase, member.Weight)
 			started := h.now()
-			result := h.probes.Probe(r.Context(), member.Name, digest, func(ctx context.Context) probe.Result {
+			// The probe is detached from the client: a client that gives up must
+			// not be recorded as a mirror failure and must not open its breaker.
+			probeCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), origin.ProbeTimeout)
+			result := h.probes.Probe(probeCtx, member.Name, digest, func(ctx context.Context) probe.Result {
 				return m.Probe(ctx, h.probeHTTP, hexPart)
 			})
+			cancel()
 			h.metrics.RecordProbe(member.Name, result.String(), h.now().Sub(started).Seconds())
 			h.metrics.SetBreakerOpen(member.Name, h.probes.Open(member.Name))
 
 			switch result {
 			case probe.Present:
+				if route != nil {
+					route.Backend = member.Name
+				}
 				log.Info("blob served from mirror",
 					"method", r.Method, "repo", repo, "digest", digest,
 					"rule", ruleID, "group", group, "backend", member.Name)
@@ -115,9 +132,18 @@ func (h *Handler) serveOriginBlob(w http.ResponseWriter, r *http.Request, cfg *c
 		return
 	}
 
+	if route, ok := obs.RouteInfoFrom(r.Context()); ok {
+		route.Backend = "origin"
+	}
 	resp, err := h.origin.Do(r.Context(), http.MethodGet, target, nil, 0, r.Header)
 	if err != nil {
 		h.badGateway(w, r, err)
+		return
+	}
+	if resp.StatusCode >= 500 {
+		_ = resp.Body.Close()
+		log.Error("origin blob request failed", "repo", repo, "digest", digest, "status", resp.StatusCode)
+		http.Error(w, "origin unavailable", http.StatusBadGateway)
 		return
 	}
 	if location := resp.Header.Get("Location"); resp.StatusCode >= 300 && resp.StatusCode < 400 && location != "" {

@@ -16,7 +16,8 @@ func (h *Handler) handleUploadCreate(w http.ResponseWriter, r *http.Request, rep
 		h.badGateway(w, r, err)
 		return
 	}
-	resp, err := h.origin.Do(r.Context(), http.MethodPost, target, r.Body, r.ContentLength, r.Header)
+	body := proxy.InboundBody(w, r, proxy.StreamIdleTimeout)
+	resp, err := h.origin.Do(r.Context(), http.MethodPost, target, body, r.ContentLength, r.Header)
 	if err != nil {
 		h.badGateway(w, r, err)
 		return
@@ -65,7 +66,8 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request, repo, id 
 		return
 	}
 	target := withQuery(sess.OriginURL, r.URL.RawQuery)
-	resp, err := h.origin.Do(r.Context(), r.Method, target, r.Body, r.ContentLength, r.Header)
+	body := proxy.InboundBody(w, r, proxy.StreamIdleTimeout)
+	resp, err := h.origin.Do(r.Context(), r.Method, target, body, r.ContentLength, r.Header)
 	if err != nil {
 		h.badGateway(w, r, err)
 		return

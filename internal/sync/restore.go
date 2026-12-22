@@ -119,15 +119,19 @@ func (r *Restore) restoreTag(ctx context.Context, tag BackupTag) error {
 		}
 		if r.DryRun {
 			r.Log.Info("dry-run restore blob", "repo", tag.Repo, "digest", digest, "bytes", size)
+			_ = body.Close()
 			continue
 		}
-		if err := r.client.UploadBlob(ctx, tag.Repo, digest, body, size); err != nil {
+		err = r.client.UploadBlob(ctx, tag.Repo, digest, body, size)
+		_ = body.Close()
+		if err != nil {
 			return err
 		}
 	}
 
-	// Children by digest before the parent under its tag.
-	for i := len(order) - 1; i >= 1; i-- {
+	// order[1:] is already post-ordered (grandchildren before children), so it
+	// is pushed forward: deepest manifest first, then the parent under its tag.
+	for i := 1; i < len(order); i++ {
 		manifest := order[i]
 		if r.DryRun {
 			r.Log.Info("dry-run restore manifest", "repo", tag.Repo, "digest", manifest.Digest)
@@ -212,7 +216,7 @@ func (r *Restore) readManifest(ctx context.Context, targets []*S3Writer, digest 
 	return nil, "", fmt.Errorf("manifest %s not found in any target", digest)
 }
 
-func (r *Restore) readBlob(ctx context.Context, targets []*S3Writer, digest string) (io.Reader, int64, error) {
+func (r *Restore) readBlob(ctx context.Context, targets []*S3Writer, digest string) (io.ReadCloser, int64, error) {
 	for _, target := range targets {
 		key, err := BlobKey(target.KeyPrefix(), digest)
 		if err != nil {

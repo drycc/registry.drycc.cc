@@ -3,8 +3,10 @@ package sync
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -71,48 +73,51 @@ func (w *Worker) TargetNames() []string {
 	return names
 }
 
-// Run claims and processes jobs until ctx is done.
+// Run claims and processes jobs until ctx is done. At most UploadConcurrency
+// jobs run at once, and a slow job never blocks claiming for the free slots.
 func (w *Worker) Run(ctx context.Context) {
 	w.init()
+	running := make(chan struct{}, w.UploadConcurrency)
+	finished := make(chan struct{}, w.UploadConcurrency)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		jobs, err := w.Queue.Claim(ctx, w.UploadConcurrency)
-		if err != nil {
-			w.Log.Error("claiming sync jobs failed", "error", err)
-			if !sleepCtx(ctx, ticker) {
+		select {
+		case running <- struct{}{}:
+		case <-finished:
+			continue
+		case <-ctx.Done():
+			return
+		}
+		jobs, err := w.Queue.Claim(ctx, 1)
+		if err != nil || len(jobs) == 0 {
+			<-running
+			if err != nil {
+				w.Log.Error("claiming sync jobs failed", "error", err)
+			}
+			select {
+			case <-ctx.Done():
 				return
+			case <-ticker.C:
+				w.recordDepth(ctx)
+			case <-finished:
 			}
 			continue
 		}
-		if len(jobs) == 0 {
-			if !sleepCtx(ctx, ticker) {
-				return
-			}
-			continue
-		}
-		var wg sync.WaitGroup
-		for _, job := range jobs {
-			wg.Add(1)
-			go func(job Job) {
-				defer wg.Done()
-				w.handle(ctx, job)
-			}(job)
-		}
-		wg.Wait()
-		w.recordDepth(ctx)
-	}
-}
-
-func sleepCtx(ctx context.Context, ticker *time.Ticker) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-ticker.C:
-		return true
+		go func(job Job) {
+			defer func() {
+				<-running
+				select {
+				case finished <- struct{}{}:
+				default:
+				}
+			}()
+			w.handle(ctx, job)
+		}(jobs[0])
 	}
 }
 
@@ -130,6 +135,14 @@ func (w *Worker) recordDepth(ctx context.Context) {
 }
 
 func (w *Worker) handle(ctx context.Context, job Job) {
+	// A dry run reports what would happen and leaves the row running, so the
+	// next real start releases it instead of losing the work.
+	if w.DryRun {
+		if err := w.Process(ctx, job); err != nil {
+			w.Log.Warn("dry run failed", "kind", job.Kind, "digest", job.Digest, "target", job.Target, "error", err)
+		}
+		return
+	}
 	if err := w.Process(ctx, job); err != nil {
 		w.Log.Warn("sync job failed",
 			"kind", job.Kind, "digest", job.Digest, "repo", job.Repo, "target", job.Target,
@@ -174,32 +187,33 @@ func (w *Worker) processBlob(ctx context.Context, target *S3Writer, job Job) err
 		w.warm(job.Target, job.Digest)
 		return nil
 	}
-	token, err := w.token(ctx, job.Repo)
+	var size int64
+	err = w.withToken(ctx, job.Repo, func(token string) error {
+		if err := w.limiter.Wait(ctx); err != nil {
+			return err
+		}
+		headSize, err := w.Origin.BlobSize(ctx, job.Repo, job.Digest, token)
+		if err != nil {
+			return err
+		}
+		if err := w.limiter.Wait(ctx); err != nil {
+			return err
+		}
+		body, streamSize, err := w.Origin.FetchBlob(ctx, job.Repo, job.Digest, token)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = body.Close() }()
+		size = headSize
+		if streamSize >= 0 {
+			size = streamSize
+		}
+		return target.Put(ctx, key, body, size, "application/octet-stream")
+	})
 	if err != nil {
 		return err
-	}
-	if err := w.limiter.Wait(ctx); err != nil {
-		return err
-	}
-	size, err := w.Origin.BlobSize(ctx, job.Repo, job.Digest, token)
-	if err != nil {
-		return err
-	}
-	if err := w.limiter.Wait(ctx); err != nil {
-		return err
-	}
-	body, streamSize, err := w.Origin.FetchBlob(ctx, job.Repo, job.Digest, token)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = body.Close() }()
-	if streamSize >= 0 {
-		size = streamSize
 	}
 	started := w.Now()
-	if err := target.Put(ctx, key, body, size, "application/octet-stream"); err != nil {
-		return err
-	}
 	if w.Metrics != nil {
 		w.Metrics.SyncBytes.WithLabelValues(job.Target).Add(float64(size))
 		w.Metrics.SyncDuration.WithLabelValues(job.Target).Observe(w.Now().Sub(started).Seconds())
@@ -223,14 +237,16 @@ func (w *Worker) processManifest(ctx context.Context, target *S3Writer, job Job)
 		w.Log.Info("dry-run", "kind", KindManifest, "target", job.Target, "key", key, "digest", job.Digest, "tag", job.Tag)
 		return nil
 	}
-	token, err := w.token(ctx, job.Repo)
-	if err != nil {
-		return err
-	}
-	if err := w.limiter.Wait(ctx); err != nil {
-		return err
-	}
-	body, mediaType, gotDigest, err := w.Origin.FetchManifest(ctx, job.Repo, job.Digest, token)
+	var body []byte
+	var mediaType, gotDigest string
+	err = w.withToken(ctx, job.Repo, func(token string) error {
+		if err := w.limiter.Wait(ctx); err != nil {
+			return err
+		}
+		var fetchErr error
+		body, mediaType, gotDigest, fetchErr = w.Origin.FetchManifest(ctx, job.Repo, job.Digest, token)
+		return fetchErr
+	})
 	if err != nil {
 		return err
 	}
@@ -283,7 +299,8 @@ func (w *Worker) warm(target, digest string) {
 	}
 }
 
-// token returns a cached pull token for a repository.
+// token returns a cached pull token for a repository, honoured until shortly
+// before the origin says it expires.
 func (w *Worker) token(ctx context.Context, repo string) (string, error) {
 	w.mu.Lock()
 	entry, ok := w.tokens[repo]
@@ -294,14 +311,41 @@ func (w *Worker) token(ctx context.Context, repo string) (string, error) {
 	if err := w.limiter.Wait(ctx); err != nil {
 		return "", err
 	}
-	token, err := w.Origin.Token(ctx, repo, w.Credential)
+	token, err := w.Origin.TokenWithExpiry(ctx, "repository:"+repo+":pull", w.Credential)
 	if err != nil {
 		return "", err
 	}
+	// Drop the token a little before the origin expires it.
+	valid := token.ExpiresIn - 30*time.Second
+	if valid < 30*time.Second {
+		valid = 30 * time.Second
+	}
 	w.mu.Lock()
-	w.tokens[repo] = tokenEntry{token: token, expiry: w.Now().Add(5 * time.Minute)}
+	w.tokens[repo] = tokenEntry{token: token.Value, expiry: w.Now().Add(valid)}
 	w.mu.Unlock()
-	return token, nil
+	return token.Value, nil
+}
+
+// withToken runs fn with a pull token and retries once with a fresh token when
+// the origin answers 401.
+func (w *Worker) withToken(ctx context.Context, repo string, fn func(token string) error) error {
+	token, err := w.token(ctx, repo)
+	if err != nil {
+		return err
+	}
+	err = fn(token)
+	var statusErr *origin.StatusError
+	if errors.As(err, &statusErr) && statusErr.Code == http.StatusUnauthorized {
+		w.mu.Lock()
+		delete(w.tokens, repo)
+		w.mu.Unlock()
+		fresh, tokenErr := w.token(ctx, repo)
+		if tokenErr != nil {
+			return tokenErr
+		}
+		return fn(fresh)
+	}
+	return err
 }
 
 // rateLimiter spaces requests at a fixed rate with a bounded burst.

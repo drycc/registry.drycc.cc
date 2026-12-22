@@ -16,8 +16,8 @@ import (
 )
 
 // maxManifestSize bounds what is read into memory. A manifest larger than this
-// is served but not cached.
-const maxManifestSize = 8 << 20
+// is streamed but not cached. It is a variable so a test can lower it.
+var maxManifestSize int64 = 8 << 20
 
 // handleManifest serves a manifest from the origin and caches it by digest.
 // It never redirects.
@@ -53,6 +53,12 @@ func (h *Handler) handleManifest(w http.ResponseWriter, r *http.Request, repo, r
 		h.badGateway(w, r, err)
 		return
 	}
+	if resp.StatusCode >= 500 {
+		_ = resp.Body.Close()
+		h.logger(r.Context()).Error("origin manifest request failed", "repo", repo, "ref", ref, "status", resp.StatusCode)
+		http.Error(w, "origin unavailable", http.StatusBadGateway)
+		return
+	}
 	if resp.StatusCode != http.StatusOK || r.Method == http.MethodHead {
 		// An origin error, a challenge or a HEAD passes through untouched.
 		if err := proxy.CopyResponse(w, resp, nil); err != nil {
@@ -62,18 +68,37 @@ func (h *Handler) handleManifest(w http.ResponseWriter, r *http.Request, repo, r
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxManifestSize+1))
-	_ = resp.Body.Close()
 	if err != nil {
+		_ = resp.Body.Close()
 		h.badGateway(w, r, err)
 		return
 	}
+	if int64(len(body)) > maxManifestSize {
+		// Too large to cache. Serve the bytes already read plus the remainder;
+		// never hand the client a truncated manifest.
+		if contentType := resp.Header.Get("Content-Type"); contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
+		if digest := resp.Header.Get("Docker-Content-Digest"); digest != "" {
+			w.Header().Set("Docker-Content-Digest", digest)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+		_, err := io.Copy(w, resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			h.logger(r.Context()).Warn("streaming a large manifest failed", "error", err)
+		}
+		return
+	}
+	_ = resp.Body.Close()
 	digest := resp.Header.Get("Docker-Content-Digest")
 	mediaType := resp.Header.Get("Content-Type")
 	if digest == "" {
 		sum := sha256.Sum256(body)
 		digest = "sha256:" + hex.EncodeToString(sum[:])
 	}
-	if len(body) <= maxManifestSize && isDigest(digest) {
+	if isDigest(digest) {
 		h.manifests.storeDigest(repo, digest, cachedManifest{body: body, mediaType: mediaType})
 		if !isDigest(ref) {
 			h.manifests.storeTag(repo, ref, digest)
@@ -110,6 +135,11 @@ func (h *Handler) handleTagsList(w http.ResponseWriter, r *http.Request, repo st
 		h.badGateway(w, r, err)
 		return
 	}
+	if resp.StatusCode >= 500 {
+		_ = resp.Body.Close()
+		http.Error(w, "origin unavailable", http.StatusBadGateway)
+		return
+	}
 	if err := proxy.CopyResponse(w, resp, nil); err != nil {
 		h.logger(r.Context()).Warn("copying tag list failed", "error", err)
 	}
@@ -125,7 +155,8 @@ func (h *Handler) handleManifestPut(w http.ResponseWriter, r *http.Request, repo
 		return
 	}
 	if r.ContentLength > maxManifestSize {
-		resp, err := h.origin.Do(r.Context(), http.MethodPut, target, r.Body, r.ContentLength, r.Header)
+		body := proxy.InboundBody(w, r, proxy.StreamIdleTimeout)
+		resp, err := h.origin.Do(r.Context(), http.MethodPut, target, body, r.ContentLength, r.Header)
 		if err != nil {
 			h.badGateway(w, r, err)
 			return
@@ -135,9 +166,24 @@ func (h *Handler) handleManifestPut(w http.ResponseWriter, r *http.Request, repo
 		}
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxManifestSize))
+	inbound := proxy.InboundBody(w, r, proxy.StreamIdleTimeout)
+	body, err := io.ReadAll(io.LimitReader(inbound, maxManifestSize+1))
 	if err != nil {
 		http.Error(w, "reading manifest failed", http.StatusBadRequest)
+		return
+	}
+	if int64(len(body)) > maxManifestSize {
+		// Too large to inspect. Forward what was read plus the remainder and
+		// skip the mirroring enqueue, rather than forwarding a truncated body.
+		stream := io.MultiReader(bytes.NewReader(body), inbound)
+		resp, err := h.origin.Do(r.Context(), http.MethodPut, target, stream, r.ContentLength, r.Header)
+		if err != nil {
+			h.badGateway(w, r, err)
+			return
+		}
+		if err := proxy.CopyResponse(w, resp, nil); err != nil {
+			h.logger(r.Context()).Warn("copying manifest response failed", "error", err)
+		}
 		return
 	}
 	resp, err := h.origin.Do(r.Context(), http.MethodPut, target, bytes.NewReader(body), int64(len(body)), r.Header)
@@ -149,6 +195,9 @@ func (h *Handler) handleManifestPut(w http.ResponseWriter, r *http.Request, repo
 		h.logger(r.Context()).Warn("copying manifest response failed", "error", err)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if !isDigest(ref) {
+			h.manifests.deleteTag(repo, ref)
+		}
 		h.enqueueManifest(r.Context(), repo, ref, body, resp.Header.Get("Docker-Content-Digest"))
 	}
 }

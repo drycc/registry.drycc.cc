@@ -1,6 +1,12 @@
 registry.drycc.cc {
 	encode zstd gzip
 
+	# Metrics are for the host itself. Every proxied request arrives from
+	# loopback, so the service also refuses /metrics when a forwarding header is
+	# present; this rule keeps the traffic off the proxy at all.
+	@metrics path /metrics
+	respond @metrics 404
+
 	# Streamed uploads and downloads must not be buffered by the proxy.
 	reverse_proxy 127.0.0.1:8080 {
 		flush_interval -1

@@ -23,6 +23,7 @@ ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6
 StateDirectory=signpost-sync
+StateDirectoryMode=0770
 ReadWritePaths=/var/lib/signpost-sync
 CapabilityBoundingSet=
 LimitNOFILE=65536

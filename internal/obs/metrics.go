@@ -1,12 +1,34 @@
 package obs
 
 import (
+	"context"
 	"net/http"
 	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
+
+// RouteInfo carries the matched rule and selected backend of one request back
+// to the metrics recorder. Handlers mutate it; ServeHTTP reads it.
+type RouteInfo struct {
+	Rule    string
+	Backend string
+}
+
+type routeKey struct{}
+
+// WithRouteInfo attaches a mutable route record to the context.
+func WithRouteInfo(ctx context.Context) (context.Context, *RouteInfo) {
+	info := &RouteInfo{}
+	return context.WithValue(ctx, routeKey{}, info), info
+}
+
+// RouteInfoFrom reads the route record stored on a context.
+func RouteInfoFrom(ctx context.Context) (*RouteInfo, bool) {
+	info, ok := ctx.Value(routeKey{}).(*RouteInfo)
+	return info, ok
+}
 
 // Metrics holds the collectors described in the design specification,
 // section 12. One instance owns its registry so tests do not share state.

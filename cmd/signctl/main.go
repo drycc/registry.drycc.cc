@@ -333,8 +333,7 @@ func loadTargets(configPath string, stderr io.Writer) ([]*sync.S3Writer, error) 
 	for _, name := range names {
 		target, err := sync.NewTarget(context.Background(), name, cfg.Targets[name])
 		if err != nil {
-			printf(stderr, "signctl: %v\n", err)
-			continue
+			return nil, err
 		}
 		targets = append(targets, target)
 	}

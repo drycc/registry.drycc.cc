@@ -57,7 +57,11 @@ type Cache struct {
 	missing  map[string]time.Time
 	breakers map[string]*breaker
 	inflight map[string]*call
+	sem      map[string]chan struct{}
 }
+
+// MaxConcurrentPerBackend bounds how many probes one mirror may see at once.
+const MaxConcurrentPerBackend = 32
 
 type call struct {
 	done   chan struct{}
@@ -87,6 +91,7 @@ func New(cfg Config) *Cache {
 		missing:  make(map[string]time.Time),
 		breakers: make(map[string]*breaker),
 		inflight: make(map[string]*call),
+		sem:      make(map[string]chan struct{}),
 	}
 }
 
@@ -155,7 +160,11 @@ func (c *Cache) Probe(ctx context.Context, backend, digest string, fn func(conte
 	c.inflight[key] = pending
 	c.mu.Unlock()
 
+	// At most MaxConcurrentPerBackend probes reach one mirror at a time.
+	semaphore := c.semaphore(backend)
+	semaphore <- struct{}{}
 	result := fn(ctx)
+	<-semaphore
 
 	c.mu.Lock()
 	pending.result = result
@@ -197,6 +206,17 @@ func (c *Cache) putMissingLocked(key string) {
 		}
 	}
 	c.missing[key] = c.cfg.Now().Add(c.cfg.TTLMissing)
+}
+
+func (c *Cache) semaphore(backend string) chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sem, ok := c.sem[backend]
+	if !ok {
+		sem = make(chan struct{}, MaxConcurrentPerBackend)
+		c.sem[backend] = sem
+	}
+	return sem
 }
 
 func (c *Cache) breakerLocked(backend string) *breaker {

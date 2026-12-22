@@ -152,11 +152,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	traceID := obs.TraceID(r)
 	w.Header().Set("X-Request-Id", traceID)
 	ctx := obs.WithTraceID(r.Context(), traceID)
+	ctx, route := obs.WithRouteInfo(ctx)
 	r = r.WithContext(ctx)
 
 	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	h.mux.ServeHTTP(recorder, r)
-	h.metrics.RecordRequest(r.Method, requestKind(r.URL.Path), "", "", recorder.status)
+	h.metrics.RecordRequest(r.Method, requestKind(r.URL.Path), route.Rule, route.Backend, recorder.status)
 }
 
 type statusRecorder struct {
@@ -200,9 +201,11 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleMetrics serves Prometheus metrics on the loopback interface only.
+// handleMetrics serves Prometheus metrics to a direct loopback peer only. A
+// request that carries forwarding headers came through the reverse proxy, so it
+// is refused even though the proxy itself connects from loopback.
 func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r.RemoteAddr) {
+	if !isLoopback(r.RemoteAddr) || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-Ip") != "" {
 		http.NotFound(w, r)
 		return
 	}

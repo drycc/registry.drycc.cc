@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/drycc/signpost/internal/config"
@@ -84,15 +85,24 @@ func (c *Client) Endpoint(path string) (string, error) {
 	return base.ResolveReference(ref).String(), nil
 }
 
-// Do sends one request to target. The body is streamed, never buffered.
+// Do sends one request to target. The body is streamed, never buffered, and
+// the response body is bounded by a read deadline rather than by size.
 func (c *Client) Do(ctx context.Context, method, target string, body io.Reader, contentLength int64, header http.Header) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	req.ContentLength = contentLength
 	CopyRequestHeaders(req.Header, header)
-	return c.http.Do(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = IdleBody(resp.Body, BodyIdleTimeout, cancel)
+	return resp, nil
 }
 
 // Hop-by-hop headers are connection-scoped and never forwarded.
@@ -127,7 +137,30 @@ func CopyResponseHeaders(dst, src http.Header) {
 	}
 }
 
-// IsRepositoryAllowed reports whether repo is under the configured prefix.
+// repositoryComponent is the OCI distribution path component grammar. It
+// admits only lowercase alphanumerics separated by single separators, so a
+// segment can never be ".", "..", empty, or carry an escape sequence.
+var repositoryComponent = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$`)
+
+// tagPattern is the OCI distribution tag grammar.
+var tagPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
+
+// IsRepositoryAllowed reports whether repo names a repository under the
+// configured prefix. The repository path is passed to the origin verbatim, so
+// it must match the distribution grammar exactly: percent escapes, path
+// traversal, empty segments, trailing slashes and uppercase are refused, which
+// also stops a doubly-encoded dot segment from surviving into the origin URL.
 func IsRepositoryAllowed(prefix, repo string) bool {
-	return strings.HasPrefix(repo, prefix) && len(repo) > len(prefix)
+	if !strings.HasPrefix(repo, prefix) || len(repo) <= len(prefix) {
+		return false
+	}
+	for _, segment := range strings.Split(repo[len(prefix):], "/") {
+		if !repositoryComponent.MatchString(segment) {
+			return false
+		}
+	}
+	return true
 }
+
+// IsTagAllowed reports whether ref is a valid tag name.
+func IsTagAllowed(ref string) bool { return tagPattern.MatchString(ref) }

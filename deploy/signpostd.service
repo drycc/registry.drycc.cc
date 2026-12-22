@@ -7,6 +7,9 @@ Wants=network-online.target
 Type=simple
 User=signpost
 Group=signpost
+# The sync queue is written by syncd and read by signpostd for enqueueing, so
+# signpostd joins the worker's group and may write that one directory.
+SupplementaryGroups=signpost-sync
 EnvironmentFile=/etc/signpost/signpostd.env
 ExecStart=/usr/local/bin/signpostd
 ExecReload=/bin/kill -HUP $MAINPID
@@ -23,6 +26,7 @@ ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6
 ReadOnlyPaths=/etc/signpost /var/lib/GeoIP
+ReadWritePaths=/var/lib/signpost-sync
 CapabilityBoundingSet=
 LimitNOFILE=65536
 

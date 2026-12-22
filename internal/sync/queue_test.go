@@ -285,3 +285,59 @@ func TestOpenQueueDoesNotReleaseRunningJobs(t *testing.T) {
 	}
 	_ = first.Close()
 }
+
+func TestTwoTagsForOneDigestKeepSeparateRows(t *testing.T) {
+	q, _ := testQueue(t)
+	ctx := context.Background()
+	for _, tag := range []string{"v1", "latest"} {
+		if err := q.EnqueueJob(ctx, Job{
+			Kind: KindManifest, Digest: digestA, Repo: "drycc/app", Target: "t1", Tag: tag,
+		}, PriorityNormal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, err := q.Claim(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := map[string]bool{}
+	for _, job := range jobs {
+		tags[job.Tag] = true
+	}
+	if len(jobs) != 2 || !tags["v1"] || !tags["latest"] {
+		t.Fatalf("jobs = %+v, want one row per tag", jobs)
+	}
+}
+
+func TestDeadJobIsRevivedByEnqueue(t *testing.T) {
+	q, now := testQueue(t)
+	ctx := context.Background()
+	if err := q.Enqueue(ctx, digestA, "drycc/app", "t1", PriorityNormal); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < MaxAttempts; attempt++ {
+		jobs, err := q.Claim(ctx, 1)
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("claim %d: %v %d", attempt, err, len(jobs))
+		}
+		if err := q.Fail(ctx, jobs[0], errors.New("boom")); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(2 * time.Hour)
+	}
+	rows, _ := q.Status(ctx, digestA)
+	if len(rows) != 1 || rows[0].Status != StatusDead {
+		t.Fatalf("rows = %+v, want one dead row", rows)
+	}
+	// A new trigger revives it and keeps the original repository.
+	if err := q.Enqueue(ctx, digestA, "drycc/other", "t1", PriorityHigh); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = q.Status(ctx, digestA)
+	if len(rows) != 1 || rows[0].Status != StatusPending || rows[0].Attempts != 0 || rows[0].Repo != "drycc/app" {
+		t.Fatalf("revived rows = %+v", rows)
+	}
+	if jobs, _ := q.Claim(ctx, 1); len(jobs) != 1 {
+		t.Fatal("revived job is not claimable")
+	}
+}

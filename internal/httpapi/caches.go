@@ -63,6 +63,14 @@ func (c *manifestCache) lookupTag(repo, tag string) (string, bool) {
 	return entry.digest, true
 }
 
+// deleteTag invalidates a tag mapping, so a push is visible to the next pull
+// instead of waiting out the tag TTL.
+func (c *manifestCache) deleteTag(repo, tag string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.tags, repo+"@"+tag)
+}
+
 func (c *manifestCache) storeTag(repo, tag, digest string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

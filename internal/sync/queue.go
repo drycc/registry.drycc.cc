@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
   last_error  TEXT,
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
-  PRIMARY KEY (digest, target)
+  PRIMARY KEY (digest, target, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_ready
   ON sync_jobs(status, next_try_at, priority DESC);
@@ -138,8 +138,11 @@ func (q *Queue) Enqueue(ctx context.Context, digest, repo, target string, priori
 	return q.EnqueueJob(ctx, Job{Digest: digest, Repo: repo, Target: target, Kind: KindBlob}, priority)
 }
 
-// EnqueueJob adds any job. Re-enqueueing an existing (digest, target) pair
-// keeps the original row.
+// EnqueueJob adds any job. The key is (digest, target, tag): a blob job has no
+// tag, and every tagged manifest job keeps its own row so two tags pointing at
+// one digest each get their snapshot. Re-enqueueing a live pair keeps the
+// original row, including the repository recorded first; re-enqueueing a dead
+// row revives it.
 func (q *Queue) EnqueueJob(ctx context.Context, job Job, priority int) error {
 	if job.Kind == "" {
 		job.Kind = KindBlob
@@ -148,7 +151,13 @@ func (q *Queue) EnqueueJob(ctx context.Context, job Job, priority int) error {
 	_, err := q.db.ExecContext(ctx, `
 INSERT INTO sync_jobs (digest, repo, target, kind, tag, status, priority, attempts, next_try_at, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
-ON CONFLICT (digest, target) DO NOTHING`,
+ON CONFLICT (digest, target, tag) DO UPDATE SET
+  status = excluded.status,
+  attempts = 0,
+  next_try_at = 0,
+  last_error = NULL,
+  updated_at = excluded.updated_at
+WHERE sync_jobs.status = 'dead'`,
 		job.Digest, job.Repo, job.Target, job.Kind, job.Tag, StatusPending, priority, now, now)
 	if err != nil {
 		return fmt.Errorf("enqueue %s %s for %s: %w", job.Kind, job.Digest, job.Target, err)
