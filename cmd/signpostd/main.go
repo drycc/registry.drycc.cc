@@ -87,6 +87,9 @@ func run(logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go handler.Sessions().Run(ctx)
+	// geoipupdate replaces the database atomically; watch it so the new file is
+	// loaded without a signal or a process restart.
+	go mgr.WatchGeoIP(ctx, 30*time.Second)
 
 	checker := &mirror.HealthChecker{
 		Targets: func() map[string]mirror.Mirror {

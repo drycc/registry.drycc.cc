@@ -222,7 +222,7 @@ SHA256SUMS
 ghcr.io/drycc/signpost:0.1.0
 ```
 
-Each archive holds the three binaries (`signpostd`, `syncd`, `signctl`) and
+Each archive holds the four binaries (`signpostd`, `syncd`, `signctl`, `geoipupdate`) and
 `LICENSE`. All binaries are built with `CGO_ENABLED=0` and stripped. The version
 string is injected at build time and printed by each binary's version flag.
 

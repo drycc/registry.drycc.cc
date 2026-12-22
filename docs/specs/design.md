@@ -427,6 +427,7 @@ the clients that used it; weights are honoured.
 | Condition | Behaviour |
 |---|---|
 | GeoIP database missing or unreadable | geoip and asn conditions do not match; rules fall through to `MATCH` |
+| GeoIP database replaced by the updater | `signpostd` detects the change and reloads routing; a failed reload keeps the previous database |
 | Rule list without `MATCH` | Configuration rejected at load |
 | Every mirror probe fails or is absent | Fall back to the origin |
 | Origin unreachable | `502` with an explicit error body; log at `error` |
@@ -572,14 +573,17 @@ with an independent tool.
 | `routing.yaml` | Origin, mirror URLs, groups, rules, health, probe, geoip paths | None |
 | `sync.yaml` | Targets (endpoint, region, bucket, credentials), queue path, limits | Literals or `${VAR}` references |
 | Environment | Values for a target's `${VAR}` references, origin read token | Yes |
+| `geoipupdate` environment | MaxMind account ID and license key | Yes |
 
-`signpostd` runs as a system user whose environment contains no cloud
-credential and never opens `sync.yaml`. It receives only the queue path and the
-target names from its own environment (`SYNC_QUEUE_PATH`, `SYNC_TARGETS`).
-`syncd` runs as a different user, reads `sync.yaml`, and resolves each
-credential: a literal string is used as it is, `${NAME}` is read from its
-own environment. A `sync.yaml` that holds literals is mode 0600 owned by
-syncd's user.
+`signpostd` runs as a system user whose environment contains no cloud or
+MaxMind credential and never opens `sync.yaml`. It receives only the queue path
+and the target names from its own environment (`SYNC_QUEUE_PATH`,
+`SYNC_TARGETS`). `syncd` runs as a different user, reads `sync.yaml`, and
+resolves each credential: a literal string is used as it is, `${NAME}` is read
+from its own environment. A `sync.yaml` that holds literals is mode 0600 owned
+by syncd's user. `geoipupdate` runs as a third user with the MaxMind
+credentials and writes only the GeoIP database; `signpostd` watches that file
+and reloads the routing configuration when it changes.
 
 ---
 

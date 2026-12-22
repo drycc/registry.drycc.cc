@@ -17,7 +17,8 @@ COPY . .
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/signpostd ./cmd/signpostd && \
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/syncd ./cmd/syncd && \
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/signctl ./cmd/signctl
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/signctl ./cmd/signctl && \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/geoipupdate ./cmd/geoipupdate
 
 # The runtime keeps a shell and wget so compose healthchecks and signctl one-off
 # runs work without a second image. The CA bundle comes from the build stage so
@@ -37,3 +38,6 @@ ENTRYPOINT ["/usr/local/bin/syncd"]
 FROM runtime AS signctl
 COPY --from=build /out/signctl /usr/local/bin/signctl
 ENTRYPOINT ["/usr/local/bin/signctl"]
+FROM runtime AS geoipupdate
+COPY --from=build /out/geoipupdate /usr/local/bin/geoipupdate
+ENTRYPOINT ["/usr/local/bin/geoipupdate"]

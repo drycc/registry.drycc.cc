@@ -1,0 +1,27 @@
+[Unit]
+Description=signpost MaxMind GeoLite2 database updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=signpost-geoip
+Group=signpost-geoip
+EnvironmentFile=/etc/signpost/geoipupdate.env
+ExecStart=/usr/local/bin/geoipupdate
+Restart=on-failure
+RestartSec=300
+
+# The updater holds the MaxMind credentials and writes only the GeoIP directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+StateDirectory=GeoIP
+StateDirectoryMode=0755
+ReadWritePaths=/var/lib/GeoIP
+CapabilityBoundingSet=

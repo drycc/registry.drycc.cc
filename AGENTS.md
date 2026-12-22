@@ -24,11 +24,13 @@ signpost/
                           manifest serving, blob redirect
   cmd/syncd/              Copies blobs from the origin to mirrors
   cmd/signctl/            Operator CLI: validate, explain, sync-status, restore
+  cmd/geoipupdate/        Refreshes the MaxMind GeoLite2 Country database
   Dockerfile              Published image: s6 supervision of signpostd + syncd
+                            + geoipupdate
   docker/root/            s6 service definitions and entrypoint for that image
   internal/config/        YAML load, validate and compile; SIGHUP reload
   internal/rules/         Routing rules compiled into a decision function
-  internal/geoip/         mmdb handle shared by the rule matchers
+  internal/geoip/         mmdb handle and GeoLite2 updater for the rule matchers
   internal/origin/        Origin client: token endpoint, manifests, signed blob URLs
   internal/mirror/        Mirror abstraction: blob_base plus HEAD probe
   internal/probe/         Existence cache, singleflight, circuit breaker
@@ -79,10 +81,11 @@ These are release-blocking. A change that violates one is not merged.
   unreachable, returns `502`.
 - Blob paths never buffer a whole object in memory. Push and sync use streaming
   copies.
-- The published image supervises `signpostd` and `syncd` with s6 as two
-  different users. Its entrypoint keeps bucket credentials in a syncd-only
-  file and clears them from the supervisor environment, so `signpostd` still
-  cannot read them.
+- The published image supervises `signpostd`, `syncd` and `geoipupdate` with
+  s6 as three different users. Its entrypoint keeps bucket credentials in a
+  syncd-only file and MaxMind credentials in a geoipupdate-only file, and
+  clears both from the supervisor environment, so `signpostd` still cannot
+  read them.
 - `routing.yaml` contains no credentials. Bucket credentials live in
   `sync.yaml` as literals or `${VAR}` references, or in syncd's environment; a
   `sync.yaml` that holds literals is mode 0600 owned by syncd's user.
@@ -160,8 +163,11 @@ These are release-blocking. A change that violates one is not merged.
   is verified by a drill into a scratch registry; an untested backup is not a
   backup.
 - GeoIP uses MaxMind GeoLite2. Database files are never committed; the README
-  carries the attribution line the data licence requires, and the update script
-  reads its credentials from the environment.
+  carries the attribution line the data licence requires. `geoipupdate` reads
+  its credentials from the environment, checks the remote `Last-Modified`
+  before downloading, validates the new mmdb, replaces the file atomically and
+  keeps no old copy. A missing database makes geoip rules fall through to
+  `MATCH`; `signpostd` reloads when the database file changes.
 - Mirrors are addressed by provider-native HTTPS endpoints. A mirror entry holds
   a URL only; credential values or `${VAR}` references live in the sync
   configuration.
@@ -210,7 +216,7 @@ These are release-blocking. A change that violates one is not merged.
 ## Build and Test Commands
 
 ```sh
-make build              # ./bin/{signpostd,syncd,signctl}
+make build              # ./bin/{signpostd,syncd,signctl,geoipupdate}
 make build-binary       # static binaries for linux/amd64 and linux/arm64 into _dist/
 make build-release      # per-architecture tar.gz with the binaries and LICENSE
 make test-style         # gofmt check + golangci-lint
@@ -248,11 +254,13 @@ A tag builds static binaries, packages them into one
 `signpost_<version>_linux_<arch>.tar.gz` per architecture with `LICENSE`, and
 attaches the archives and `SHA256SUMS` to a GitHub release. The same tag
 publishes `ghcr.io/drycc/signpost:<version>` and `latest`, a multi-architecture
-image that runs `signpostd` and `syncd` under s6 in one container (Gitea's
-docker/root pattern). The systemd deployment remains supported.
+image that runs `signpostd`, `syncd` and `geoipupdate` under s6 in one
+container (Gitea's docker/root pattern). The systemd deployment remains
+supported.
 
-The three binaries are independent. `signpostd` and `syncd` are the
-server-side daemons; `signctl` is the operator tool and can be run anywhere.
+The four binaries are independent. `signpostd` and `syncd` are the server-side
+daemons; `geoipupdate` refreshes the MaxMind database; `signctl` is the
+operator tool and can be run anywhere.
 
 ## Dependencies
 
@@ -280,6 +288,8 @@ description.
 | per-target `${VAR}` variables named in `sync.yaml` | `syncd` | Credentials referenced from a target's `auth` block |
 | `AWS_*` | `syncd` | Default credential chain for targets without an `auth` block |
 | `GEOIP_COUNTRY_DB`, `GEOIP_ASN_DB` | `signpostd` | Override database paths from the routing file |
+| `GEOIP_COUNTRY_DB`, `GEOIP_REFRESH_INTERVAL` | `geoipupdate` | Database destination (default `/var/lib/GeoIP/GeoLite2-Country.mmdb`) and check interval (default 24h) |
+| `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | `geoipupdate` | MaxMind download credentials; missing values disable updates without stopping the service |
 | `METRICS_ADDR` | `syncd` | Optional loopback address for the sync metrics endpoint |
 
 ## Out of Scope

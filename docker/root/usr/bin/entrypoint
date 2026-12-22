@@ -7,9 +7,18 @@ umask 007
 
 queue_path="${SYNC_QUEUE_PATH:-/var/lib/signpost-sync/queue.db}"
 queue_dir=$(dirname "$queue_path")
-mkdir -p "$queue_dir" /run/signpost
+geoip_path="${GEOIP_COUNTRY_DB:-/var/lib/GeoIP/GeoLite2-Country.mmdb}"
+geoip_dir=$(dirname "$geoip_path")
+mkdir -p "$queue_dir" /run/signpost /run/signpost-geoip "$geoip_dir"
 chown signpost-sync:signpost-sync "$queue_dir" /run/signpost
 chmod 2770 "$queue_dir"
+chown signpost-geoip:signpost-geoip /run/signpost-geoip
+chmod 0700 /run/signpost-geoip
+# A read-only preloaded database mount keeps signpostd working; geoipupdate
+# logs a write failure and retries later instead of blocking container start.
+if chown signpost-geoip:signpost-geoip "$geoip_dir" 2>/dev/null; then
+	chmod 0755 "$geoip_dir"
+fi
 # Pre-create the database and WAL files group-writable so neither daemon can
 # create them owner-only and lock the other out.
 for file in "$queue_path" "$queue_path-wal" "$queue_path-shm"; do
@@ -36,5 +45,18 @@ if [ -n "${ALIYUN_ACCESS_KEY_ID:-}" ] || [ -n "${ALIYUN_ACCESS_KEY_SECRET:-}" ];
 	chmod 0600 /run/signpost/syncd.env
 fi
 unset ALIYUN_ACCESS_KEY_ID ALIYUN_ACCESS_KEY_SECRET
+
+# MaxMind credentials belong to the updater only; signpostd must not inherit
+# them from the supervisor environment.
+if [ -n "${MAXMIND_ACCOUNT_ID:-}" ] || [ -n "${MAXMIND_LICENSE_KEY:-}" ]; then
+	umask 077
+	{
+		printf 'MAXMIND_ACCOUNT_ID=%s\n' "${MAXMIND_ACCOUNT_ID:-}"
+		printf 'MAXMIND_LICENSE_KEY=%s\n' "${MAXMIND_LICENSE_KEY:-}"
+	} >/run/signpost-geoip/env
+	chown signpost-geoip:signpost-geoip /run/signpost-geoip/env
+	chmod 0600 /run/signpost-geoip/env
+fi
+unset MAXMIND_ACCOUNT_ID MAXMIND_LICENSE_KEY
 
 exec /usr/bin/s6-svscan /etc/s6

@@ -12,15 +12,16 @@ build:
 	CGO_ENABLED=0 $(GO) build -o $(BIN)/signpostd ./cmd/signpostd
 	CGO_ENABLED=0 $(GO) build -o $(BIN)/syncd ./cmd/syncd
 	CGO_ENABLED=0 $(GO) build -o $(BIN)/signctl ./cmd/signctl
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/geoipupdate ./cmd/geoipupdate
 
 build-binary:
 	@mkdir -p _dist
-	@for cmd in signpostd syncd signctl; do \
+	@for cmd in signpostd syncd signctl geoipupdate; do \
 		CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath \
 			-ldflags '$(LDFLAGS)' -o _dist/$${cmd}_$(GOOS)_$(GOARCH) ./cmd/$$cmd || exit 1; \
 	done
 
-# build-release packages the three binaries and the licence into one archive
+# build-release packages the four binaries and the licence into one archive
 # per architecture. The version keeps its build-time spelling but the leading v
 # is dropped from the archive name.
 build-release: build-binary
@@ -32,8 +33,9 @@ build-release: build-binary
 	cp _dist/signpostd_$(GOOS)_$(GOARCH) "$$stage/signpostd"; \
 	cp _dist/syncd_$(GOOS)_$(GOARCH) "$$stage/syncd"; \
 	cp _dist/signctl_$(GOOS)_$(GOARCH) "$$stage/signctl"; \
+	cp _dist/geoipupdate_$(GOOS)_$(GOARCH) "$$stage/geoipupdate"; \
 	cp LICENSE "$$stage/LICENSE"; \
-	tar -czf "$$archive" -C "$$stage" signpostd syncd signctl LICENSE; \
+	tar -czf "$$archive" -C "$$stage" signpostd syncd signctl geoipupdate LICENSE; \
 	ls -l "$$archive"
 
 test-style:

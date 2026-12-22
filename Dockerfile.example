@@ -9,6 +9,7 @@ ARG TARGETARCH=amd64
 COPY _dist/signpostd_linux_${TARGETARCH} /usr/local/bin/signpostd
 COPY _dist/syncd_linux_${TARGETARCH} /usr/local/bin/syncd
 COPY _dist/signctl_linux_${TARGETARCH} /usr/local/bin/signctl
+COPY _dist/geoipupdate_linux_${TARGETARCH} /usr/local/bin/geoipupdate
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/signpostd"]

@@ -1,9 +1,12 @@
 package config
 
 import (
+	"context"
 	"log/slog"
+	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Manager holds the current routing configuration and swaps it on reload.
@@ -29,6 +32,69 @@ func NewManager(path string, log *slog.Logger) (*Manager, error) {
 
 // Current returns the configuration in use.
 func (m *Manager) Current() *Routing { return m.cur.Load() }
+
+// WatchGeoIP polls the configured GeoIP database files and reloads the routing
+// configuration when either file appears or is replaced. An updater can write
+// a new database without signalling the process. A file that did not exist at
+// startup is watched so a first download is picked up as well.
+func (m *Manager) WatchGeoIP(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	states := m.geoIPStates()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		cur := m.Current()
+		next := make(map[string]fileState, 2)
+		changed := false
+		for _, path := range []string{cur.GeoIP.CountryDB, cur.GeoIP.ASNPath} {
+			if path == "" {
+				continue
+			}
+			state := statFile(path)
+			next[path] = state
+			if previous, seen := states[path]; seen && previous != state {
+				changed = true
+			}
+		}
+		if changed {
+			m.log.Info("geoip database changed; reloading configuration", "path", m.path)
+			_ = m.Reload()
+		}
+		states = next
+	}
+}
+
+type fileState struct {
+	exists  bool
+	size    int64
+	modTime int64
+}
+
+func statFile(path string) fileState {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileState{}
+	}
+	return fileState{exists: true, size: info.Size(), modTime: info.ModTime().UnixNano()}
+}
+
+func (m *Manager) geoIPStates() map[string]fileState {
+	cur := m.Current()
+	states := make(map[string]fileState, 2)
+	for _, path := range []string{cur.GeoIP.CountryDB, cur.GeoIP.ASNPath} {
+		if path != "" {
+			states[path] = statFile(path)
+		}
+	}
+	return states
+}
 
 // Reload re-reads the file. On failure the previous configuration stays active
 // and the error is logged at error level.

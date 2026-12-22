@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ -f /run/signpost-geoip/env ]; then
+	set -a
+	. /run/signpost-geoip/env
+	set +a
+fi
+exec su-exec signpost-geoip:signpost-geoip /usr/local/bin/geoipupdate

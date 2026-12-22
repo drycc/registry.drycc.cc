@@ -93,6 +93,8 @@ probe:
 
 geoip:
   # MaxMind GeoLite2. The database files are never committed to the repository;
-  # scripts/update-geoip.sh refreshes them with credentials from the environment.
+  # geoipupdate (in the published image and deploy/geoipupdate.service) refreshes
+  # GeoLite2-Country.mmdb from MAXMIND_ACCOUNT_ID/MAXMIND_LICENSE_KEY; the
+  # standalone scripts/update-geoip.sh can refresh both Country and ASN.
   country_db: /var/lib/GeoIP/GeoLite2-Country.mmdb
   asn_db: /var/lib/GeoIP/GeoLite2-ASN.mmdb

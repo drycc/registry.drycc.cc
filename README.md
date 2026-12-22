@@ -29,6 +29,7 @@ cmd/signpostd/      Public entry: token passthrough, push proxy,
                       manifest serving, blob redirect
 cmd/syncd/            Copies blobs from the origin to mirrors
 cmd/signctl/          Operator CLI: validate, explain, sync-status, restore
+cmd/geoipupdate/      Refreshes the MaxMind GeoLite2 Country database
 internal/             Implementation packages
 scripts/              GeoIP refresh, restore drill and client matrix helpers
 configs/              Example configuration (no secrets)
@@ -39,7 +40,7 @@ docs/                 Design specification and implementation plans
 ## Usage
 
 ```sh
-make build                     # ./bin/{signpostd,syncd,signctl}
+make build                     # ./bin/{signpostd,syncd,signctl,geoipupdate}
 make build-binary              # static binaries into _dist/
 make build-release             # per-architecture tar.gz into _dist/
 make test                      # style and unit tests
@@ -55,14 +56,19 @@ bin/signctl restore --to http://127.0.0.1:5000 --repo-prefix drycc/
 
 The service runs as a systemd service on a single host behind Caddy. A release
 attaches one archive per architecture (`signpost_<version>_linux_<arch>.tar.gz`,
-holding `signpostd`, `syncd`, `signctl` and `LICENSE`) and `SHA256SUMS`; unpack
-the archive, install the binaries and use the units in `deploy/`.
+holding `signpostd`, `syncd`, `signctl`, `geoipupdate` and `LICENSE`) and
+`SHA256SUMS`; unpack the archive, install the binaries and use the units in
+`deploy/`.
 
 A tag also publishes `ghcr.io/drycc/signpost:<version>` (and `latest`), a
-multi-architecture image that supervises `signpostd` and `syncd` with s6 in one
-container. Mount `routing.yaml`, `sync.yaml` and the queue directory, pass the
-bucket credentials in the environment (or use the compose stack in
-`deploy/`), and pin a version tag. A command argument runs `signctl` directly:
+multi-architecture image that supervises `signpostd`, `syncd` and `geoipupdate`
+with s6 in one container. Mount `routing.yaml`, `sync.yaml` and the queue
+directory, pass the bucket credentials in the environment (or use the compose
+stack in `deploy/`), and pin a version tag. For GeoIP routing, also mount a
+writable volume at `/var/lib/GeoIP` and pass `MAXMIND_ACCOUNT_ID` and
+`MAXMIND_LICENSE_KEY`; the updater refreshes the database in place and
+`signpostd` reloads it when the file changes. A command argument runs `signctl`
+directly:
 
 ```sh
 docker run --rm ghcr.io/drycc/signpost:<version> signctl version
@@ -160,11 +166,18 @@ Direct pull path, always available:
 This product includes GeoLite2 data created by MaxMind, available from
 https://www.maxmind.com.
 
-The database files are never committed to this repository. An operator
-refreshes them with `scripts/update-geoip.sh`, which reads
-`MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` from the environment. Without a
-database the `geoip` and `asn` rule conditions do not match and traffic falls
-through to the trailing `MATCH` rule.
+The database files are never committed to this repository. The published image
+runs `geoipupdate`, which checks MaxMind's `Last-Modified` header at startup
+and then every `GEOIP_REFRESH_INTERVAL` (default 24h), downloads only when the
+build changed, validates the mmdb, and atomically replaces
+`GEOIP_COUNTRY_DB` (default `/var/lib/GeoIP/GeoLite2-Country.mmdb`). Credentials
+come from `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` in the updater's own
+environment file; `signpostd` reloads the routing configuration when the file
+changes. The systemd deployment uses `deploy/geoipupdate.service`; the
+standalone `scripts/update-geoip.sh` can still refresh both Country and ASN
+databases with `geoipupdate`. Without a database the `geoip` and `asn` rule
+conditions do not match and traffic falls through to the trailing `MATCH`
+rule.
 
 ## Reference
 
