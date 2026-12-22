@@ -92,6 +92,11 @@ These are release-blocking. A change that violates one is not merged.
   total size.
 - Buckets deny `ListBucket`. Public read is by key only; keys are content
   addresses.
+- Mirrors carry public content only. Content that must not be readable without
+  a credential is never mirrored; it is served from the origin's signed URL.
+  Mirror URLs are permanent and unsigned by design: the digest is the
+  capability. Expiry, signing or referer checks are never added to a mirror
+  URL; bandwidth abuse is controlled at the edge, not by URL lifetime.
 
 ## Design and Simplicity
 

@@ -27,6 +27,9 @@ reconcile:
 # One S3 implementation covers every target. Only endpoint, region, bucket,
 # path_style and credential variable names differ between providers.
 #
+# Buckets are public read by key. Only content that is safe to publish is
+# mirrored; private repositories stay on the origin.
+#
 # A target without an `auth` block uses the SDK default credential chain, which
 # is the right choice when the worker runs with an instance role on that
 # provider. A target with an `auth` block reads the two named variables.

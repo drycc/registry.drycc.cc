@@ -23,6 +23,11 @@ origin:
 # Mirrors are object storage endpoints. Each one only has to serve
 # GET <blob_base><hex>. Weight is used by sticky-round-robin groups.
 #
+# Mirrors are public read with permanent, unsigned URLs: the digest is the
+# capability. Only public repositories may be mirrored; pin anything private
+# to `origin` with a repo_prefix rule so it is served from the origin's signed
+# URL. See docs/specs/design.md section 7.
+#
 # blob_base must end with `<prefix>sha256/` where `prefix` is the target's
 # prefix in sync.yaml. Set the prefix when a bucket also holds other content.
 mirrors:

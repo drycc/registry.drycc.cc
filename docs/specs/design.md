@@ -271,6 +271,30 @@ GET|HEAD <blob_base><hex>  ->  200 present, 404 absent
   The matching `blob_base` ends with `<prefix>sha256/`.
 - Supports range requests.
 
+### Access model
+
+A mirror is public read by key and its URLs are permanent. This is deliberate,
+not an omission:
+
+- The content address is the capability. A URL names `sha256:<hex>`; clients
+  verify the digest, so a wrong or tampered object is rejected by the client.
+  The reference project states the same boundary: clients must trust the
+  redirector and the source registry, not the buckets.
+- Every mirrored blob is public content. Content that must not be readable
+  without a credential is never mirrored: it is served from the origin's signed
+  URL. The origin fallback is the only expiring URL in the system, and its
+  cached lifetime is capped at four minutes.
+- Expiry, signing or referer checks are never added to a mirror URL. A
+  per-request signature fragments shared caches (and a cache that ignores the
+  signature serves the same bytes to everyone), and presigning requires the
+  redirector to hold a cloud credential, which the safety invariants forbid.
+- Bandwidth abuse is controlled at the edge: rate limits and a CDN in front of
+  the bucket, never by shortening the URL's life.
+
+A repository that is not public is pinned to the origin by rule, and its blobs
+are never enqueued for a mirror. A target-level `public` flag can replace the
+rule when a deployment needs it; until then the rule is the control.
+
 ### Endpoint requirements
 
 | Requirement | Reason |
