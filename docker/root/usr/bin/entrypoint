@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+# Both daemons share the SQLite queue through the signpost-sync group; the
+# group-writable umask keeps WAL files writable by both of them.
+umask 007
+
+queue_path="${SYNC_QUEUE_PATH:-/var/lib/signpost-sync/queue.db}"
+queue_dir=$(dirname "$queue_path")
+mkdir -p "$queue_dir" /run/signpost
+chown signpost-sync:signpost-sync "$queue_dir" /run/signpost
+chmod 2770 "$queue_dir"
+# Pre-create the database and WAL files group-writable so neither daemon can
+# create them owner-only and lock the other out.
+for file in "$queue_path" "$queue_path-wal" "$queue_path-shm"; do
+	[ -e "$file" ] || : >"$file"
+	chown signpost-sync:signpost-sync "$file"
+	chmod 0660 "$file"
+done
+
+# A command argument (for example `signctl validate ...`) runs directly and
+# keeps the container environment, so operator tools can resolve credentials.
+if [ "$#" -gt 0 ]; then
+	exec "$@"
+fi
+
+# Move the bucket credentials out of the supervisor environment and into a
+# file only the syncd user can read.
+if [ -n "${ALIYUN_ACCESS_KEY_ID:-}" ] || [ -n "${ALIYUN_ACCESS_KEY_SECRET:-}" ]; then
+	umask 077
+	{
+		printf 'ALIYUN_ACCESS_KEY_ID=%s\n' "${ALIYUN_ACCESS_KEY_ID:-}"
+		printf 'ALIYUN_ACCESS_KEY_SECRET=%s\n' "${ALIYUN_ACCESS_KEY_SECRET:-}"
+	} >/run/signpost/syncd.env
+	chown signpost-sync:signpost-sync /run/signpost/syncd.env
+	chmod 0600 /run/signpost/syncd.env
+fi
+unset ALIYUN_ACCESS_KEY_ID ALIYUN_ACCESS_KEY_SECRET
+
+exec /usr/bin/s6-svscan /etc/s6
