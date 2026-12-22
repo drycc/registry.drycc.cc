@@ -24,14 +24,14 @@ jobs:
           go-version: '1.27'
           cache: true
 
-      - name: build binaries
-        run: make build-binary GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} VERSION=${{ github.ref_name }}
+      - name: build release archive
+        run: make build-release GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} VERSION=${{ github.ref_name }}
 
       - name: upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: _dist/*
+          path: _dist/*.tar.gz
           if-no-files-found: error
 
   release:
@@ -48,7 +48,7 @@ jobs:
           merge-multiple: true
 
       - name: checksums
-        run: cd _dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+        run: cd _dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
 
       - name: publish
         uses: softprops/action-gh-release@v2

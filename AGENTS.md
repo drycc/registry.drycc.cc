@@ -206,6 +206,7 @@ These are release-blocking. A change that violates one is not merged.
 ```sh
 make build              # ./bin/{signpostd,syncd,signctl}
 make build-binary       # static binaries for linux/amd64 and linux/arm64 into _dist/
+make build-release      # per-architecture tar.gz with the binaries and LICENSE
 make test-style         # gofmt check + golangci-lint
 make test-unit          # go test ./... with -race
 make test               # test-style + test-unit
@@ -227,7 +228,7 @@ GitHub Actions, under `.github/workflows/`:
 |---|---|---|
 | `test.yml` | push, pull request | style and unit tests, both architectures |
 | `integration.yml` | push, pull request | fake origin |
-| `release.yml` | tag | static binaries and a GitHub release |
+| `release.yml` | tag | per-architecture tar.gz and a GitHub release |
 | `restore-drill.yml` | manual, weekly schedule | restore drill with bucket credentials |
 
 Only `restore-drill.yml` uses cloud credentials, and only from repository
@@ -235,10 +236,11 @@ secrets. No workflow publishes a container image.
 
 ## Release
 
-A tag builds static binaries and attaches them to a GitHub release, together
-with `SHA256SUMS`. No container image is published: the service runs as a
-systemd service, and anyone who wants a container builds their own image from
-the release binaries.
+A tag builds static binaries, packages them into one
+`signpost_<version>_linux_<arch>.tar.gz` per architecture with `LICENSE`, and
+attaches the archives and `SHA256SUMS` to a GitHub release. No container image
+is published: the service runs as a systemd service, and anyone who wants a
+container builds their own image from the release binaries.
 
 The three binaries are independent. `signpostd` and `syncd` are the
 server-side daemons; `signctl` is the operator tool and can be run anywhere.

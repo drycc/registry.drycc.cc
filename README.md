@@ -41,6 +41,7 @@ docs/                 Design specification and implementation plans
 ```sh
 make build                     # ./bin/{signpostd,syncd,signctl}
 make build-binary              # static binaries into _dist/
+make build-release             # per-architecture tar.gz into _dist/
 make test                      # style and unit tests
 
 bin/signctl validate configs/routing.example.yaml
@@ -53,8 +54,9 @@ bin/signctl restore --to http://127.0.0.1:5000 --repo-prefix drycc/
 ## Deployment
 
 The service runs as a systemd service on a single host behind Caddy. A release
-attaches static binaries and `SHA256SUMS`; install them and use the units in
-`deploy/`.
+attaches one archive per architecture (`signpost_<version>_linux_<arch>.tar.gz`,
+holding `signpostd`, `syncd`, `signctl` and `LICENSE`) and `SHA256SUMS`; unpack
+the archive, install the binaries and use the units in `deploy/`.
 
 No container image is published. To run it in a container, build your own image
 from the release binaries:

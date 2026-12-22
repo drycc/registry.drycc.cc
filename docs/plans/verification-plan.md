@@ -212,27 +212,25 @@ A release is allowed only when:
 
 ## Release Artifacts
 
-A tag produces static binaries and a checksum file on a GitHub release. No
-container image is published.
+A tag produces one archive per architecture and a checksum file on a GitHub
+release. No container image is published.
 
 ```
-signpostd_linux_amd64
-signpostd_linux_arm64
-syncd_linux_amd64
-syncd_linux_arm64
-signctl_linux_amd64
-signctl_linux_arm64
+signpost_0.1.0_linux_amd64.tar.gz
+signpost_0.1.0_linux_arm64.tar.gz
 SHA256SUMS
 ```
 
-All binaries are built with `CGO_ENABLED=0` and stripped. The version string is
-injected at build time and printed by each binary's version flag.
+Each archive holds the three binaries (`signpostd`, `syncd`, `signctl`) and
+`LICENSE`. All binaries are built with `CGO_ENABLED=0` and stripped. The version
+string is injected at build time and printed by each binary's version flag.
 
 Verification after download:
 
 ```sh
 sha256sum -c SHA256SUMS
-./signpostd_linux_amd64 --version
+tar -xzf signpost_0.1.0_linux_amd64.tar.gz
+./signpostd --version
 ```
 
 A user who wants a container builds their own image from these binaries; the

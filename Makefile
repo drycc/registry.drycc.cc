@@ -5,7 +5,7 @@ GOARCH ?= $(shell $(GO) env GOARCH)
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-binary test test-style test-unit test-integration test-compose test-restore test-clients test-external clean
+.PHONY: build build-binary build-release test test-style test-unit test-integration test-compose test-restore test-clients test-external clean
 
 build:
 	@mkdir -p $(BIN)
@@ -19,6 +19,22 @@ build-binary:
 		CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) $(GO) build -trimpath \
 			-ldflags '$(LDFLAGS)' -o _dist/$${cmd}_$(GOOS)_$(GOARCH) ./cmd/$$cmd || exit 1; \
 	done
+
+# build-release packages the three binaries and the licence into one archive
+# per architecture. The version keeps its build-time spelling but the leading v
+# is dropped from the archive name.
+build-release: build-binary
+	@set -e; \
+	version=$$(printf '%s' '$(VERSION)' | sed 's/^v//'); \
+	archive="_dist/signpost_$${version}_$(GOOS)_$(GOARCH).tar.gz"; \
+	stage=$$(mktemp -d); \
+	trap 'rm -rf "$$stage"' EXIT; \
+	cp _dist/signpostd_$(GOOS)_$(GOARCH) "$$stage/signpostd"; \
+	cp _dist/syncd_$(GOOS)_$(GOARCH) "$$stage/syncd"; \
+	cp _dist/signctl_$(GOOS)_$(GOARCH) "$$stage/signctl"; \
+	cp LICENSE "$$stage/LICENSE"; \
+	tar -czf "$$archive" -C "$$stage" signpostd syncd signctl LICENSE; \
+	ls -l "$$archive"
 
 test-style:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "unformatted files:"; echo "$$out"; exit 1; fi
