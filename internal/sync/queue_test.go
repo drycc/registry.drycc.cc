@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -339,5 +340,25 @@ func TestDeadJobIsRevivedByEnqueue(t *testing.T) {
 	}
 	if jobs, _ := q.Claim(ctx, 1); len(jobs) != 1 {
 		t.Fatal("revived job is not claimable")
+	}
+}
+
+// The published image runs signpostd and syncd as different users of one
+// group, so the queue and its WAL side files must be group-writable.
+func TestOpenQueueGroupWritable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	q, err := OpenQueue(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if mode := info.Mode().Perm(); mode&0o060 != 0o060 {
+			t.Errorf("%s mode = %o, want group writable", name, mode)
+		}
 	}
 }

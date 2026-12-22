@@ -58,8 +58,17 @@ attaches one archive per architecture (`signpost_<version>_linux_<arch>.tar.gz`,
 holding `signpostd`, `syncd`, `signctl` and `LICENSE`) and `SHA256SUMS`; unpack
 the archive, install the binaries and use the units in `deploy/`.
 
-No container image is published. To run it in a container, build your own image
-from the release binaries:
+A tag also publishes `ghcr.io/drycc/signpost:<version>` (and `latest`), a
+multi-architecture image that supervises `signpostd` and `syncd` with s6 in one
+container. Mount `routing.yaml`, `sync.yaml` and the queue directory, pass the
+bucket credentials in the environment (or use the compose stack in
+`deploy/`), and pin a version tag. A command argument runs `signctl` directly:
+
+```sh
+docker run --rm ghcr.io/drycc/signpost:<version> signctl version
+```
+
+To build your own image from the release binaries instead:
 
 ```sh
 make build-binary

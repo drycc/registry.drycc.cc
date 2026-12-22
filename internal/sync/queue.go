@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -107,6 +108,12 @@ func OpenQueue(path string) (*Queue, error) {
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("create sync queue %s: %w", path, err)
+	}
+	// The SQLite VFS creates files mode 0600. In the single-container image
+	// signpostd and syncd share the queue as different users of one group, so
+	// make the database and its WAL side files group-writable.
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Chmod(name, 0o660)
 	}
 	return &Queue{db: db, now: time.Now}, nil
 }

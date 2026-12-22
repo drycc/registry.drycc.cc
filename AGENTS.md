@@ -24,6 +24,8 @@ signpost/
                           manifest serving, blob redirect
   cmd/syncd/              Copies blobs from the origin to mirrors
   cmd/signctl/            Operator CLI: validate, explain, sync-status, restore
+  Dockerfile              Published image: s6 supervision of signpostd + syncd
+  docker/root/            s6 service definitions and entrypoint for that image
   internal/config/        YAML load, validate and compile; SIGHUP reload
   internal/rules/         Routing rules compiled into a decision function
   internal/geoip/         mmdb handle shared by the rule matchers
@@ -77,6 +79,10 @@ These are release-blocking. A change that violates one is not merged.
   unreachable, returns `502`.
 - Blob paths never buffer a whole object in memory. Push and sync use streaming
   copies.
+- The published image supervises `signpostd` and `syncd` with s6 as two
+  different users. Its entrypoint keeps bucket credentials in a syncd-only
+  file and clears them from the supervisor environment, so `signpostd` still
+  cannot read them.
 - `routing.yaml` contains no credentials. Bucket credentials live in
   `sync.yaml` as literals or `${VAR}` references, or in syncd's environment; a
   `sync.yaml` that holds literals is mode 0600 owned by syncd's user.
@@ -229,18 +235,21 @@ GitHub Actions, under `.github/workflows/`:
 | `test.yml` | push, pull request | style and unit tests, both architectures |
 | `integration.yml` | push, pull request | fake origin |
 | `release.yml` | tag | per-architecture tar.gz and a GitHub release |
+| `image.yml` | tag, manual | multi-architecture `ghcr.io/drycc/signpost` image |
 | `restore-drill.yml` | manual, weekly schedule | restore drill with bucket credentials |
 
 Only `restore-drill.yml` uses cloud credentials, and only from repository
-secrets. No workflow publishes a container image.
+secrets. `image.yml` uses the repository `GITHUB_TOKEN` with `packages: write`
+and publishes only the container image.
 
 ## Release
 
 A tag builds static binaries, packages them into one
 `signpost_<version>_linux_<arch>.tar.gz` per architecture with `LICENSE`, and
-attaches the archives and `SHA256SUMS` to a GitHub release. No container image
-is published: the service runs as a systemd service, and anyone who wants a
-container builds their own image from the release binaries.
+attaches the archives and `SHA256SUMS` to a GitHub release. The same tag
+publishes `ghcr.io/drycc/signpost:<version>` and `latest`, a multi-architecture
+image that runs `signpostd` and `syncd` under s6 in one container (Gitea's
+docker/root pattern). The systemd deployment remains supported.
 
 The three binaries are independent. `signpostd` and `syncd` are the
 server-side daemons; `signctl` is the operator tool and can be run anywhere.

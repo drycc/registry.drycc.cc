@@ -1,0 +1,2 @@
+#!/bin/sh
+exec su-exec signpost:signpost-sync /usr/local/bin/signpostd

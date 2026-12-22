@@ -1,0 +1,9 @@
+.git
+.github
+_dist
+bin
+docs
+test
+*.db
+*.db-*
+*.mmdb

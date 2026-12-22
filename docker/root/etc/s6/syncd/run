@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+# Let signpostd create the queue schema first; both processes share it.
+sleep 1
+if [ -f /run/signpost/syncd.env ]; then
+	set -a
+	. /run/signpost/syncd.env
+	set +a
+fi
+exec su-exec signpost-sync:signpost-sync /usr/local/bin/syncd

@@ -403,7 +403,7 @@ independent tool; record the result.
 | T5.4 Credential separation | Separate system users and environment files | `signpostd` environment contains no cloud credential |
 | T5.5 Rollback procedure | `docs/` runbook | Switching DNS back to the previous registry restores service |
 | T5.6 Stability notice | `README.md` | Matches the reference project's notice |
-| T5.7 Release artifacts | `make build-release`, `Dockerfile.example` | Per-architecture tar.gz with the binaries and `LICENSE`, plus `SHA256SUMS`, on a GitHub release; no container image published |
+| T5.7 Release artifacts | `make build-release`, `Dockerfile`, `Dockerfile.example` | Per-architecture tar.gz with the binaries and `LICENSE`, plus `SHA256SUMS`, on a GitHub release; multi-architecture `ghcr.io/drycc/signpost` image |
 
 ---
 

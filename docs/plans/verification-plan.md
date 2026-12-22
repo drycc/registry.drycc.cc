@@ -213,12 +213,13 @@ A release is allowed only when:
 ## Release Artifacts
 
 A tag produces one archive per architecture and a checksum file on a GitHub
-release. No container image is published.
+release, plus a multi-architecture `ghcr.io/drycc/signpost` image.
 
 ```
 signpost_0.1.0_linux_amd64.tar.gz
 signpost_0.1.0_linux_arm64.tar.gz
 SHA256SUMS
+ghcr.io/drycc/signpost:0.1.0
 ```
 
 Each archive holds the three binaries (`signpostd`, `syncd`, `signctl`) and
@@ -233,5 +234,7 @@ tar -xzf signpost_0.1.0_linux_amd64.tar.gz
 ./signpostd --version
 ```
 
-A user who wants a container builds their own image from these binaries; the
-README carries the example Dockerfile.
+The image runs both daemons under s6 in one container and is verified with
+`docker run --rm ghcr.io/drycc/signpost:<version> signctl version`. A user who
+wants a custom image can still build one from the release binaries; the README
+carries the example Dockerfile.
