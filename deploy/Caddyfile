@@ -1,0 +1,20 @@
+registry.drycc.cc {
+	encode zstd gzip
+
+	# Streamed uploads and downloads must not be buffered by the proxy.
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+
+	log {
+		output file /var/log/caddy/registry.drycc.cc.log {
+			roll_size 100MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

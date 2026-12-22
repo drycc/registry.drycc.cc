@@ -1,0 +1,87 @@
+# routing.example.yaml — configuration for distributiond
+#
+# Contains no credentials. Cloud credentials live only in the syncd
+# environment. Field semantics: docs/specs/design.md section 8.
+#
+# Mirrors use provider-native HTTPS endpoints. No custom domain is required and
+# no CDN sits in front of them, so the redirect target is the bucket URL itself.
+
+info_url: https://github.com/drycc/distribution
+privacy_url: https://www.linuxfoundation.org/privacy
+
+origin:
+  registry: https://ghcr.io
+  # Upstream token endpoint comes from configuration only, never from a request.
+  token_url: https://ghcr.io/token
+  # Every repository path and every token scope must name a repository under
+  # this prefix. Anything else is refused; the service is not a general proxy
+  # to the origin.
+  allowed_repository_prefix: "drycc/"
+  # The origin's signed blob URL expires quickly; keep this below that lifetime.
+  signed_url_ttl: 4m
+
+# Mirrors are object storage endpoints. Each one only has to serve
+# GET <blob_base><hex>. Weight is used by sticky-round-robin groups.
+#
+# blob_base must end with `<prefix>sha256/` where `prefix` is the target's
+# prefix in sync.yaml. Set the prefix when a bucket also holds other content.
+mirrors:
+  aliyun_cn:
+    blob_base: https://drycc-blobs-cn-hz.oss-cn-hangzhou.aliyuncs.com/registry/sha256/
+    weight: 50
+  tencent_cn:
+    blob_base: https://drycc-blobs-cn-gz.cos.ap-guangzhou.myqcloud.com/registry/sha256/
+    weight: 50
+  aws_us:
+    blob_base: https://drycc-blobs-us.s3.us-east-1.amazonaws.com/registry/sha256/
+    weight: 70
+  tencent_sg:
+    blob_base: https://drycc-blobs-sg.cos.ap-singapore.myqcloud.com/registry/sha256/
+    weight: 30
+
+# Members are mirrors only. The origin is always appended as the final
+# candidate by the router, so a group never needs to list it.
+groups:
+  domestic:
+    strategy: sticky-round-robin
+    members: [aliyun_cn, tencent_cn]
+  overseas:
+    strategy: sticky-round-robin
+    members: [aws_us, tencent_sg]
+
+# Ordered; first match wins. The last entry must be MATCH.
+# Rules apply to blob routing only; manifests always come from the origin.
+#
+# Charts are ordinary OCI artifacts: their layers are content-addressed blobs
+# and mirror like any image layer. `repo_prefix` exists as an escape hatch to
+# pin a repository to the origin if a client turns out not to follow redirects.
+rules:
+  # Private networks and direct interconnects go straight to the origin.
+  - match: {ip_cidr: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]}
+    target: origin
+  # Pin a cloud provider's own clients to its bucket, for example an address
+  # space whose egress to the matching provider is free:
+  # - match: {asn: [45102], geoip: CN}
+  #   target: domestic
+  - match: {geoip: CN}
+    target: domestic
+  - match: MATCH
+    target: overseas
+
+health:
+  interval: 30s
+  timeout: 3s
+  failures: 3
+  recover: 2
+
+probe:
+  ttl_missing: 10m
+  max_missing_entries: 10000
+  breaker_threshold: 5
+  breaker_cooldown: 30s
+
+geoip:
+  # MaxMind GeoLite2. The database files are never committed to the repository;
+  # scripts/update-geoip.sh refreshes them with credentials from the environment.
+  country_db: /var/lib/GeoIP/GeoLite2-Country.mmdb
+  asn_db: /var/lib/GeoIP/GeoLite2-ASN.mmdb

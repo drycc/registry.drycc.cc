@@ -1,0 +1,75 @@
+# sync.example.yaml — configuration for syncd
+#
+# Contains no credentials, only the names of environment variables that hold
+# them. Field semantics: docs/specs/design.md section 11.
+
+# Every object key is `<prefix>sha256/<hex>`. `prefix` may be empty for a bucket
+# used only by this service; set it when the bucket also holds other content.
+# A non-empty prefix must end with `/`. The matching `blob_base` in routing.yaml
+# must end with `<prefix>sha256/`.
+
+queue:
+  path: /var/lib/distribution-sync/queue.db
+
+limits:
+  upload_concurrency: 4
+  origin_qps: 80
+
+origin:
+  registry: https://ghcr.io
+  token_url: https://ghcr.io/token
+  allowed_repository_prefix: "drycc/"
+
+reconcile:
+  interval: 1h
+  recent_tags: 50
+
+# One S3 implementation covers every target. Only endpoint, region, bucket,
+# path_style and credential variable names differ between providers.
+#
+# A target without an `auth` block uses the SDK default credential chain, which
+# is the right choice when the worker runs with an instance role on that
+# provider. A target with an `auth` block reads the two named variables.
+#
+# Aliyun OSS uses the S3-compatible endpoint documented for AWS SDK access.
+# Bucket creation date matters: an OSS account opened after the provider's
+# public-endpoint policy change cannot use the default domain for data
+# operations and would require a custom domain. Confirm the account age before
+# enabling an OSS target; Tencent COS has no such restriction.
+targets:
+  aliyun_cn:
+    endpoint: https://s3.oss-cn-hangzhou.aliyuncs.com
+    region: cn-hangzhou
+    bucket: drycc-blobs-cn-hz
+    prefix: registry/
+    path_style: false
+    auth:
+      access_key_env: ALIYUN_ACCESS_KEY_ID
+      secret_key_env: ALIYUN_ACCESS_KEY_SECRET
+
+  tencent_cn:
+    endpoint: https://cos.ap-guangzhou.myqcloud.com
+    region: ap-guangzhou
+    bucket: drycc-blobs-cn-gz
+    prefix: registry/
+    path_style: false
+    auth:
+      access_key_env: TENCENT_SECRET_ID
+      secret_key_env: TENCENT_SECRET_KEY
+
+  aws_us:
+    endpoint: https://s3.us-east-1.amazonaws.com
+    region: us-east-1
+    bucket: drycc-blobs-us
+    prefix: registry/
+    path_style: false
+
+  tencent_sg:
+    endpoint: https://cos.ap-singapore.myqcloud.com
+    region: ap-singapore
+    bucket: drycc-blobs-sg
+    prefix: registry/
+    path_style: false
+    auth:
+      access_key_env: TENCENT_SECRET_ID
+      secret_key_env: TENCENT_SECRET_KEY

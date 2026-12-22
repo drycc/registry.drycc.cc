@@ -1,0 +1,30 @@
+# Integration test dependencies for `make test-integration`.
+# Not used by `make test`, which is hermetic.
+services:
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: testkey
+      MINIO_ROOT_PASSWORD: testsecret
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 testkey testsecret &&
+      mc mb --ignore-existing local/drycc-blobs-a &&
+      mc mb --ignore-existing local/drycc-blobs-b &&
+      mc anonymous set download local/drycc-blobs-a &&
+      mc anonymous set download local/drycc-blobs-b
+      "

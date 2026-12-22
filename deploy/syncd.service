@@ -1,0 +1,31 @@
+[Unit]
+Description=distribution blob sync worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=distribution-sync
+Group=distribution-sync
+EnvironmentFile=/etc/distribution/syncd.env
+ExecStart=/usr/local/bin/syncd
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+
+# The worker owns the queue file and holds the bucket credentials.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+StateDirectory=distribution-sync
+ReadWritePaths=/var/lib/distribution-sync
+CapabilityBoundingSet=
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

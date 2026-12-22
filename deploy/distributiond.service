@@ -1,0 +1,30 @@
+[Unit]
+Description=distribution index and redirector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=distribution
+Group=distribution
+EnvironmentFile=/etc/distribution/distributiond.env
+ExecStart=/usr/local/bin/distributiond
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+
+# The redirector holds no credentials and needs no writable state.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadOnlyPaths=/etc/distribution /var/lib/GeoIP
+CapabilityBoundingSet=
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
