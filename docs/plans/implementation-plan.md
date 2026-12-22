@@ -328,7 +328,7 @@ transition, and that a re-enqueued pair keeps its original `repo`.
 
 **Requirements**
 - One implementation using the AWS SDK client with a configurable endpoint,
-  region, bucket, prefix, path style, and credential variable names.
+  region, bucket, prefix, path style, and credential values or ${VAR} references.
 - A target without an `auth` block uses the SDK default credential chain; a
   target with one reads the two named environment variables.
 - The object key is `<prefix>sha256/<hex>`; an empty prefix writes at the bucket

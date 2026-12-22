@@ -1,6 +1,6 @@
 # routing.example.yaml — configuration for signpostd
 #
-# Contains no credentials. Cloud credentials live only in the syncd
+# Contains no credentials. Bucket credentials live in sync.yaml or in syncd's
 # environment. Field semantics: docs/specs/design.md section 8.
 #
 # Mirrors use provider-native HTTPS endpoints. No custom domain is required and

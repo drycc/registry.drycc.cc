@@ -71,7 +71,7 @@ docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t signpostd:loc
 - `rustfs` - object-storage mirror (`:9002` internal S3 API, `:9001` Console)
 - `mirror` - public mirror endpoint (`:9000`); it drops the registry credential a client may keep on a same-host redirect
 - `registry` + `origin` - a local origin registry and a token stub in front of it (`:5000`)
-- `signpostd` - the public entry (`:8080`)
+- `signpostd` - the public entry (`:8080`); it does not mount `sync.yaml` and gets only the queue path and target names from its environment
 - `syncd` - the sync worker; `reconcile.interval` in `deploy/compose/sync.yaml` is the scheduled pass
 - `signctl` - operator commands under the `tools` profile
 - `prometheus` - optional metrics scraper under the `metrics` profile
@@ -105,9 +105,9 @@ Docker treats `127.0.0.1` as an insecure registry by default; podman needs
 Operator commands:
 
 ```sh
-docker compose --profile tools run --rm signctl validate /etc/signpost/routing.yaml
-docker compose --profile tools run --rm signctl list-backup --config /etc/signpost/sync.yaml --repo-prefix drycc/
-docker compose --profile tools run --rm signctl sync-status --config /etc/signpost/sync.yaml sha256:<hex>
+docker compose --profile tools run --rm --build signctl validate /etc/signpost/routing.yaml
+docker compose --profile tools run --rm --build signctl list-backup --config /etc/signpost/sync.yaml --repo-prefix drycc/
+docker compose --profile tools run --rm --build signctl sync-status --config /etc/signpost/sync.yaml sha256:<hex>
 ```
 
 Metrics: `docker compose --profile metrics up -d`, then Prometheus at

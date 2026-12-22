@@ -9,6 +9,8 @@ User=signpost
 Group=signpost
 # The sync queue is written by syncd and read by signpostd for enqueueing, so
 # signpostd joins the worker's group and may write that one directory.
+# sync.yaml itself stays owned by signpost-sync and mode 0600; signpostd gets
+# only the queue path and target names from its environment file.
 SupplementaryGroups=signpost-sync
 EnvironmentFile=/etc/signpost/signpostd.env
 ExecStart=/usr/local/bin/signpostd

@@ -15,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/drycc/signpost/internal/config"
 )
 
 type s3Request struct {
@@ -253,5 +255,57 @@ func TestKeyRejectsBadDigests(t *testing.T) {
 		if _, err := ManifestKey("", digest); err == nil {
 			t.Errorf("digest %q accepted for manifests", digest)
 		}
+	}
+}
+
+func TestNewTargetResolvesCredentials(t *testing.T) {
+	t.Setenv("SIGNPOST_TEST_KEY", "env-key")
+	t.Setenv("SIGNPOST_TEST_SECRET", "env-secret")
+	data := `
+queue:
+  path: /var/lib/signpost-sync/queue.db
+origin:
+  registry: http://127.0.0.1:5000
+  token_url: http://127.0.0.1:5000/token
+  allowed_repository_prefix: "drycc/"
+targets:
+  literal:
+    endpoint: http://127.0.0.1:9002
+    region: us-east-1
+    bucket: b
+    path_style: true
+    auth:
+      access_key: literal-key
+      secret_key: literal-secret
+  envref:
+    endpoint: http://127.0.0.1:9002
+    region: us-east-1
+    bucket: b
+    path_style: true
+    auth:
+      access_key: ${SIGNPOST_TEST_KEY}
+      secret_key: ${SIGNPOST_TEST_SECRET}
+  unset:
+    endpoint: http://127.0.0.1:9002
+    region: us-east-1
+    bucket: b
+    path_style: true
+    auth:
+      access_key: ${SIGNPOST_UNSET_KEY}
+      secret_key: literal-secret
+`
+	t.Setenv("SIGNPOST_UNSET_KEY", "")
+	cfg, err := config.ParseSync([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"literal", "envref"} {
+		if _, err := NewTarget(context.Background(), name, cfg.Targets[name]); err != nil {
+			t.Errorf("target %s: %v", name, err)
+		}
+	}
+	if _, err := NewTarget(context.Background(), "unset", cfg.Targets["unset"]); err == nil ||
+		!strings.Contains(err.Error(), "SIGNPOST_UNSET_KEY") {
+		t.Fatalf("unset target error = %v, want the variable name", err)
 	}
 }

@@ -567,11 +567,16 @@ with an independent tool.
 | File | Content | Credentials |
 |---|---|---|
 | `routing.yaml` | Origin, mirror URLs, groups, rules, health, probe, geoip paths | None |
-| `sync.yaml` | Targets (endpoint, region, bucket), queue path, limits | None |
-| Environment | Object-storage credentials, origin read token | Yes |
+| `sync.yaml` | Targets (endpoint, region, bucket, credentials), queue path, limits | Literals or `${VAR}` references |
+| Environment | Values for a target's `${VAR}` references, origin read token | Yes |
 
 `signpostd` runs as a system user whose environment contains no cloud
-credential. `syncd` runs as a different user with its own environment file.
+credential and never opens `sync.yaml`. It receives only the queue path and the
+target names from its own environment (`SYNC_QUEUE_PATH`, `SYNC_TARGETS`).
+`syncd` runs as a different user, reads `sync.yaml`, and resolves each
+credential: a literal string is used as it is, `${NAME}` is read from its
+own environment. A `sync.yaml` that holds literals is mode 0600 owned by
+syncd's user.
 
 ---
 
@@ -589,8 +594,8 @@ targets:
     prefix: registry/
     path_style: false
     auth:
-      access_key_env: ALIYUN_ACCESS_KEY_ID
-      secret_key_env: ALIYUN_ACCESS_KEY_SECRET
+      access_key: ${ALIYUN_ACCESS_KEY_ID}
+      secret_key: ${ALIYUN_ACCESS_KEY_SECRET}
   aws_us:
     endpoint: https://s3.us-east-1.amazonaws.com
     region: us-east-1
@@ -601,8 +606,12 @@ targets:
 
 A target without an `auth` block uses the SDK default credential chain, which is
 correct when the worker runs under an instance role on that provider. A target
-with an `auth` block reads the two named environment variables. Credential
-values never appear in the file.
+with an `auth` block resolves both values when the worker starts: a literal
+string is used as it is, and a `${NAME}` reference that occupies the whole
+value is read from the worker's environment and is an error when unset. Partial
+interpolation and the unbraced `$NAME` form are not supported. The reference is
+resolved by `syncd` only, so a configuration file can be validated without the
+credentials.
 
 Constraints that apply to every provider:
 

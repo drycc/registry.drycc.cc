@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -47,16 +46,18 @@ func NewS3Writer(client *s3.Client, bucket, prefix string) *S3Writer {
 }
 
 // NewTarget builds a writer for one configured target. A target with an auth
-// block reads its two environment variables; a target without one uses the SDK
-// default credential chain.
+// block resolves its two credentials, literal or ${NAME}; a target without one
+// uses the SDK default credential chain.
 func NewTarget(ctx context.Context, name string, t config.Target) (*S3Writer, error) {
 	awsCfg := aws.Config{Region: t.Region}
 	if t.Auth != nil {
-		key := os.Getenv(t.Auth.AccessKeyEnv)
-		secret := os.Getenv(t.Auth.SecretKeyEnv)
-		if key == "" || secret == "" {
-			return nil, fmt.Errorf("target %s: %s and %s must be set",
-				name, t.Auth.AccessKeyEnv, t.Auth.SecretKeyEnv)
+		key, err := t.Auth.AccessKey.Resolve()
+		if err != nil {
+			return nil, fmt.Errorf("target %s: access_key: %w", name, err)
+		}
+		secret, err := t.Auth.SecretKey.Resolve()
+		if err != nil {
+			return nil, fmt.Errorf("target %s: secret_key: %w", name, err)
 		}
 		awsCfg.Credentials = credentials.NewStaticCredentialsProvider(key, secret, "")
 	} else {

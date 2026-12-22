@@ -1,7 +1,10 @@
 # sync.example.yaml — configuration for syncd
 #
-# Contains no credentials, only the names of environment variables that hold
-# them. Field semantics: docs/specs/design.md section 11.
+# A credential value is either a literal string or a ${NAME} reference resolved
+# from syncd's environment at startup. A file that holds literal credentials is
+# readable only by syncd's user (mode 0600); signpostd never reads this file and
+# receives only the queue path and target names from its own environment.
+# Field semantics: docs/specs/design.md section 11.
 
 # Every object key is `<prefix>sha256/<hex>`. `prefix` may be empty for a bucket
 # used only by this service; set it when the bucket also holds other content.
@@ -25,14 +28,15 @@ reconcile:
   recent_tags: 50
 
 # One S3 implementation covers every target. Only endpoint, region, bucket,
-# path_style and credential variable names differ between providers.
+# path_style and credentials differ between providers.
 #
 # Buckets are public read by key. Only content that is safe to publish is
 # mirrored; private repositories stay on the origin.
 #
 # A target without an `auth` block uses the SDK default credential chain, which
 # is the right choice when the worker runs with an instance role on that
-# provider. A target with an `auth` block reads the two named variables.
+# provider. A target with an `auth` block resolves each credential: a literal
+# string is used as is, ${NAME} is read from the environment.
 #
 # Aliyun OSS uses the S3-compatible endpoint documented for AWS SDK access.
 # Bucket creation date matters: an OSS account opened after the provider's
@@ -47,8 +51,8 @@ targets:
     prefix: registry/
     path_style: false
     auth:
-      access_key_env: ALIYUN_ACCESS_KEY_ID
-      secret_key_env: ALIYUN_ACCESS_KEY_SECRET
+      access_key: ${ALIYUN_ACCESS_KEY_ID}
+      secret_key: ${ALIYUN_ACCESS_KEY_SECRET}
 
   tencent_cn:
     endpoint: https://cos.ap-guangzhou.myqcloud.com
@@ -57,8 +61,8 @@ targets:
     prefix: registry/
     path_style: false
     auth:
-      access_key_env: TENCENT_SECRET_ID
-      secret_key_env: TENCENT_SECRET_KEY
+      access_key: ${TENCENT_SECRET_ID}
+      secret_key: ${TENCENT_SECRET_KEY}
 
   aws_us:
     endpoint: https://s3.us-east-1.amazonaws.com
@@ -74,5 +78,5 @@ targets:
     prefix: registry/
     path_style: false
     auth:
-      access_key_env: TENCENT_SECRET_ID
-      secret_key_env: TENCENT_SECRET_KEY
+      access_key: ${TENCENT_SECRET_ID}
+      secret_key: ${TENCENT_SECRET_KEY}

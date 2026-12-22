@@ -151,11 +151,11 @@ services:
         condition: service_completed_successfully
     environment:
       ROUTING_CONFIG: /etc/signpost/routing.yaml
-      SYNC_CONFIG: /etc/signpost/sync.yaml
+      SYNC_QUEUE_PATH: /var/lib/signpost-sync/queue.db
+      SYNC_TARGETS: rustfs
       LISTEN_ADDR: 127.0.0.1:8080
     volumes:
       - ./compose/routing.yaml:/etc/signpost/routing.yaml:ro
-      - ./compose/sync.yaml:/etc/signpost/sync.yaml:ro
       - signpost-queue:/var/lib/signpost-sync
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]

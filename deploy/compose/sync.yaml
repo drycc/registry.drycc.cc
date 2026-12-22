@@ -4,8 +4,8 @@
 # and enqueues anything a target does not hold yet. It is short here so the
 # stack visibly mirrors new pushes without a manual trigger.
 #
-# Credentials are not in this file; the target's auth block names the
-# environment variables the container receives from deploy/.env.
+# The auth block uses ${NAME} references resolved from syncd's environment,
+# which comes from deploy/.env. signpostd does not mount this file.
 
 queue:
   path: /var/lib/signpost-sync/queue.db
@@ -31,5 +31,5 @@ targets:
     prefix: ""
     path_style: true
     auth:
-      access_key_env: RUSTFS_ACCESS_KEY
-      secret_key_env: RUSTFS_SECRET_KEY
+      access_key: ${RUSTFS_ACCESS_KEY}
+      secret_key: ${RUSTFS_SECRET_KEY}

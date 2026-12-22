@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -35,10 +37,68 @@ type Reconcile struct {
 	RecentTags int           `yaml:"recent_tags"`
 }
 
-// Auth names the environment variables holding a target's credentials.
+// envName is the accepted shape of an environment variable referenced as
+// ${NAME}.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// Secret is a sync credential. In YAML it is either a literal string or a
+// ${NAME} reference that syncd resolves from its environment at startup. The
+// configuration parser never resolves a reference, so signpostd and
+// signctl validate can load a file without holding credentials.
+type Secret struct {
+	literal string
+	env     string
+}
+
+// UnmarshalYAML decodes a literal credential or a ${NAME} reference.
+func (s *Secret) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode {
+		return fmt.Errorf("line %d: credential must be a scalar", node.Line)
+	}
+	value := node.Value
+	if !strings.HasPrefix(value, "${") {
+		if value == "" {
+			return fmt.Errorf("line %d: credential must not be empty", node.Line)
+		}
+		if strings.Contains(value, "${") {
+			return fmt.Errorf("line %d: credential must be a literal or a whole-value ${NAME} reference", node.Line)
+		}
+		s.literal = value
+		s.env = ""
+		return nil
+	}
+	if !strings.HasSuffix(value, "}") {
+		return fmt.Errorf("line %d: credential must be a literal or a whole-value ${NAME} reference", node.Line)
+	}
+	name := value[2 : len(value)-1]
+	if !envName.MatchString(name) {
+		return fmt.Errorf("line %d: credential must be a literal or a whole-value ${NAME} reference", node.Line)
+	}
+	s.literal = ""
+	s.env = name
+	return nil
+}
+
+// Set reports whether the credential was given.
+func (s Secret) Set() bool { return s.literal != "" || s.env != "" }
+
+// Resolve returns the literal value or the environment variable's value. It is
+// called by the sync worker only.
+func (s Secret) Resolve() (string, error) {
+	if s.env == "" {
+		return s.literal, nil
+	}
+	value := os.Getenv(s.env)
+	if value == "" {
+		return "", fmt.Errorf("environment variable %s is not set", s.env)
+	}
+	return value, nil
+}
+
+// Auth holds a target's credentials.
 type Auth struct {
-	AccessKeyEnv string `yaml:"access_key_env"`
-	SecretKeyEnv string `yaml:"secret_key_env"`
+	AccessKey Secret `yaml:"access_key"`
+	SecretKey Secret `yaml:"secret_key"`
 }
 
 // Target is one object-storage bucket.
@@ -155,11 +215,11 @@ func (s *Sync) Validate() error {
 			add("targets.%s.prefix: %v", name, err)
 		}
 		if t.Auth != nil {
-			if t.Auth.AccessKeyEnv == "" {
-				add("targets.%s.auth.access_key_env: must not be empty", name)
+			if !t.Auth.AccessKey.Set() {
+				add("targets.%s.auth.access_key: must not be empty", name)
 			}
-			if t.Auth.SecretKeyEnv == "" {
-				add("targets.%s.auth.secret_key_env: must not be empty", name)
+			if !t.Auth.SecretKey.Set() {
+				add("targets.%s.auth.secret_key: must not be empty", name)
 			}
 		}
 	}

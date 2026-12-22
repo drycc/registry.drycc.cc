@@ -83,7 +83,7 @@ echo "pulling back through signpostd"
 docker pull -q "$reference" >/dev/null
 
 echo "backup tag snapshot present"
-"${compose[@]}" --profile tools run --rm signctl \
+"${compose[@]}" --profile tools run --rm --build signctl \
 	list-backup --config /etc/signpost/sync.yaml --repo-prefix drycc/
 
 echo "local stack smoke test passed"

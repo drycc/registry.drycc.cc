@@ -63,7 +63,9 @@ These are release-blocking. A change that violates one is not merged.
 
 - `signpostd` must not be able to read cloud credentials. Only `syncd`
   receives write credentials, through its own environment file and its own
-  system user.
+  system user. `sync.yaml` may hold credentials as literals or `${VAR}`
+  references and is readable only by syncd's user; `signpostd` receives only
+  the queue path and target names through its own environment.
 - The origin token endpoint is taken from configuration and never built from
   request input. A malformed or unexpected upstream is an error, not a rewrite.
 - `/token` forwards only scopes starting with `repository:drycc/` and only the
@@ -75,8 +77,9 @@ These are release-blocking. A change that violates one is not merged.
   unreachable, returns `502`.
 - Blob paths never buffer a whole object in memory. Push and sync use streaming
   copies.
-- Configuration files contain no credentials. Bucket credentials arrive through
-  environment variables only.
+- `routing.yaml` contains no credentials. Bucket credentials live in
+  `sync.yaml` as literals or `${VAR}` references, or in syncd's environment; a
+  `sync.yaml` that holds literals is mode 0600 owned by syncd's user.
 - Mirrors are probed with `HEAD` before a redirect. A redirect is only issued
   for content the probe confirmed.
 - The origin is the last candidate in every group and is never removed from the
@@ -126,8 +129,9 @@ These are release-blocking. A change that violates one is not merged.
 ## Configuration Conventions
 
 - `configs/routing.yaml` and `configs/sync.yaml` are separate files with
-  separate readers. Routing holds URLs; sync holds bucket coordinates.
-  Neither holds secrets.
+  separate readers. Routing holds URLs and no secrets. Sync holds bucket
+  coordinates and optionally credentials, as literals or `${VAR}` references;
+  signpostd reads only routing.yaml and its own environment.
 - Unknown YAML keys are an error. Decode with known-field enforcement.
 - The last rule entry must be `MATCH`. Validation rejects a document that
   lacks it and reports the offending index.
@@ -153,7 +157,8 @@ These are release-blocking. A change that violates one is not merged.
   carries the attribution line the data licence requires, and the update script
   reads its credentials from the environment.
 - Mirrors are addressed by provider-native HTTPS endpoints. A mirror entry holds
-  a URL only; credential variable names live in the sync configuration.
+  a URL only; credential values or `${VAR}` references live in the sync
+  configuration.
 
 ## HTTP Contract
 
@@ -256,10 +261,12 @@ description.
 | Variable | Consumer | Purpose |
 |---|---|---|
 | `ROUTING_CONFIG` | `signpostd` | Path to `routing.yaml` |
-| `SYNC_CONFIG` | `signpostd`, `syncd` | Path to `sync.yaml`; `signpostd` reads only target names and the queue path |
+| `SYNC_CONFIG` | `syncd` | Path to `sync.yaml`; may hold credentials, mode 0600 |
+| `SYNC_QUEUE_PATH` | `signpostd` | Path to the sync queue; enables enqueueing |
+| `SYNC_TARGETS` | `signpostd` | Comma-separated sync target names for manifest enqueues |
 | `ORIGIN_USERNAME`, `ORIGIN_PAT` | `syncd` | Origin read credential for mirroring; unset for anonymous pulls |
 | `LISTEN_ADDR` | `signpostd` | Defaults to `127.0.0.1:8080` |
-| per-target variables named in `sync.yaml` | `syncd` | Credentials for targets with an `auth` block |
+| per-target `${VAR}` variables named in `sync.yaml` | `syncd` | Credentials referenced from a target's `auth` block |
 | `AWS_*` | `syncd` | Default credential chain for targets without an `auth` block |
 | `GEOIP_COUNTRY_DB`, `GEOIP_ASN_DB` | `signpostd` | Override database paths from the routing file |
 | `METRICS_ADDR` | `syncd` | Optional loopback address for the sync metrics endpoint |
