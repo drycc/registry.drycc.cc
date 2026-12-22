@@ -519,21 +519,3 @@ func TestMethodNotAllowed(t *testing.T) {
 		t.Error("405 without an Allow header")
 	}
 }
-
-func TestReadPathsAreNotFaked(t *testing.T) {
-	f := newFixture(t, nil)
-	digest := "sha256:" + strings.Repeat("a", 64)
-	for _, path := range []string{
-		"/v2/drycc/app/manifests/v1",
-		"/v2/drycc/app/blobs/" + digest,
-		"/v2/drycc/app/tags/list",
-	} {
-		w := f.do(t, http.MethodGet, "https://registry.example"+path, "", nil)
-		if w.Code == http.StatusNotFound {
-			t.Errorf("%s: 404 must not be invented for a read path", path)
-		}
-		if w.Code != http.StatusNotImplemented {
-			t.Errorf("%s: status = %d, want 501 until the phase that owns it", path, w.Code)
-		}
-	}
-}

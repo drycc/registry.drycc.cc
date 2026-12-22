@@ -99,24 +99,6 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request, repo, id 
 	}
 }
 
-// handleManifestPut proxies the manifest write. Parsing and sync enqueueing are
-// added with the sync worker.
-func (h *Handler) handleManifestPut(w http.ResponseWriter, r *http.Request, repo, ref string) {
-	target, err := h.origin.Endpoint("/v2/" + repo + "/manifests/" + url.PathEscape(ref))
-	if err != nil {
-		h.badGateway(w, r, err)
-		return
-	}
-	resp, err := h.origin.Do(r.Context(), http.MethodPut, target, r.Body, r.ContentLength, r.Header)
-	if err != nil {
-		h.badGateway(w, r, err)
-		return
-	}
-	if err := proxy.CopyResponse(w, resp, nil); err != nil {
-		h.log.Warn("copying origin response failed", "error", err)
-	}
-}
-
 // localUploadURL is the session URL presented to the client.
 func (h *Handler) localUploadURL(r *http.Request, repo, id, query string) string {
 	u := fmt.Sprintf("%s://%s/v2/%s/blobs/uploads/%s", requestScheme(r), r.Host, repo, id)
