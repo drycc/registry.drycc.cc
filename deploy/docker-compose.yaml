@@ -1,0 +1,229 @@
+# The local full stack: origin registry, RustFS mirror, signpostd, syncd and
+# the operator tool.
+#
+#   cd deploy && cp .env.example .env && docker compose up -d --build
+#
+# Every service uses host networking, so one loopback URL set serves both a
+# client on the host and the containers themselves. That matters because a
+# mirror's blob_base is the redirect target for clients and the URL signpostd
+# probes with HEAD.
+#
+# Ports: 8080 signpostd, 9000 mirror front, 9001 RustFS Console,
+# 9002 RustFS S3 API (internal), 5000 origin front (token endpoint plus
+# registry), 9190 syncd metrics.
+#
+# The stack is a local demo. It runs an unsigned origin token endpoint and a
+# registry without authentication; do not expose it beyond loopback.
+
+name: signpost
+
+services:
+  # RustFS runs as 10001 and needs the volume to be owned by that user.
+  rustfs-perms:
+    image: alpine:3
+    network_mode: none
+    user: "0:0"
+    command: ["sh", "-ec", "chown -R 10001:10001 /data"]
+    volumes:
+      - rustfs-data:/data
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      rustfs-perms:
+        condition: service_completed_successfully
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in deploy/.env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in deploy/.env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 127.0.0.1:9002
+      RUSTFS_CONSOLE_ADDRESS: 127.0.0.1:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9002/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Creates the bucket and grants anonymous GetObject only: a key can be read,
+  # the bucket cannot be listed. The policy lives in compose/bucket-policy.json.
+  rustfs-init:
+    image: amazon/aws-cli:latest
+    network_mode: host
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in deploy/.env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in deploy/.env}
+      AWS_DEFAULT_REGION: us-east-1
+    volumes:
+      - ./compose/bucket-policy.json:/bucket-policy.json:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        aws --endpoint-url http://127.0.0.1:9002 s3api head-bucket --bucket drycc-blobs 2>/dev/null || \
+          aws --endpoint-url http://127.0.0.1:9002 s3api create-bucket --bucket drycc-blobs
+        aws --endpoint-url http://127.0.0.1:9002 s3api put-bucket-policy \
+          --bucket drycc-blobs --policy file:///bucket-policy.json
+
+  # The public mirror endpoint. It drops the registry credential some clients
+  # carry across a same-host redirect; RustFS rejects a Bearer token it cannot
+  # verify. syncd writes to RustFS directly on 9002.
+  mirror:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    volumes:
+      - ./compose/mirror.Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  registry:
+    image: registry:2
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      REGISTRY_HTTP_ADDR: 127.0.0.1:5001
+      REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY: /var/lib/registry
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - registry-data:/var/lib/registry
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5001/v2/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # The origin as signpostd and syncd see it: registry plus a token endpoint.
+  origin:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      registry:
+        condition: service_healthy
+    volumes:
+      - ./compose/origin.Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5000/token"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # signpostd writes enqueues into the shared queue directory as 65532.
+  queue-perms:
+    image: alpine:3
+    network_mode: none
+    user: "0:0"
+    command: ["sh", "-ec", "chown -R 65532:65532 /queue"]
+    volumes:
+      - signpost-queue:/queue
+
+  signpostd:
+    image: signpost/signpostd:local
+    build:
+      context: ..
+      dockerfile: deploy/compose/Dockerfile
+      target: signpostd
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      origin:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      mirror:
+        condition: service_healthy
+      queue-perms:
+        condition: service_completed_successfully
+    environment:
+      ROUTING_CONFIG: /etc/signpost/routing.yaml
+      SYNC_CONFIG: /etc/signpost/sync.yaml
+      LISTEN_ADDR: 127.0.0.1:8080
+    volumes:
+      - ./compose/routing.yaml:/etc/signpost/routing.yaml:ro
+      - ./compose/sync.yaml:/etc/signpost/sync.yaml:ro
+      - signpost-queue:/var/lib/signpost-sync
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  syncd:
+    image: signpost/syncd:local
+    build:
+      context: ..
+      dockerfile: deploy/compose/Dockerfile
+      target: syncd
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      origin:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      queue-perms:
+        condition: service_completed_successfully
+    environment:
+      SYNC_CONFIG: /etc/signpost/sync.yaml
+      METRICS_ADDR: 127.0.0.1:9190
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in deploy/.env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in deploy/.env}
+    volumes:
+      - ./compose/sync.yaml:/etc/signpost/sync.yaml:ro
+      - signpost-queue:/var/lib/signpost-sync
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9190/metrics"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # Operator commands against the running stack:
+  #   docker compose --profile tools run --rm signctl validate /etc/signpost/routing.yaml
+  #   docker compose --profile tools run --rm signctl list-backup --config /etc/signpost/sync.yaml --repo-prefix drycc/
+  signctl:
+    image: signpost/signctl:local
+    build:
+      context: ..
+      dockerfile: deploy/compose/Dockerfile
+      target: signctl
+    profiles: ["tools"]
+    network_mode: host
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in deploy/.env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in deploy/.env}
+    volumes:
+      - ./compose/routing.yaml:/etc/signpost/routing.yaml:ro
+      - ./compose/sync.yaml:/etc/signpost/sync.yaml:ro
+      - signpost-queue:/var/lib/signpost-sync
+
+  # Optional: docker compose --profile metrics up -d, then http://127.0.0.1:9091
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["metrics"]
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.listen-address=127.0.0.1:9091
+    volumes:
+      - ./compose/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+volumes:
+  rustfs-data:
+  registry-data:
+  signpost-queue:

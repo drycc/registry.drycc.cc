@@ -5,7 +5,7 @@ GOARCH ?= $(shell $(GO) env GOARCH)
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-binary test test-style test-unit test-integration test-restore test-clients test-external clean
+.PHONY: build build-binary test test-style test-unit test-integration test-compose test-restore test-clients test-external clean
 
 build:
 	@mkdir -p $(BIN)
@@ -31,6 +31,9 @@ test: test-style test-unit
 
 test-integration:
 	$(GO) test -tags=integration ./test/...
+
+test-compose:
+	./scripts/compose-smoke.sh
 
 test-restore:
 	./scripts/restore-drill.sh

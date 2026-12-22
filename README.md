@@ -64,6 +64,60 @@ make build-binary
 docker build -f Dockerfile.example --build-arg TARGETARCH=amd64 -t signpostd:local .
 ```
 
+## Local full stack
+
+`deploy/docker-compose.yaml` runs the whole loop on one host:
+
+- `rustfs` - object-storage mirror (`:9002` internal S3 API, `:9001` Console)
+- `mirror` - public mirror endpoint (`:9000`); it drops the registry credential a client may keep on a same-host redirect
+- `registry` + `origin` - a local origin registry and a token stub in front of it (`:5000`)
+- `signpostd` - the public entry (`:8080`)
+- `syncd` - the sync worker; `reconcile.interval` in `deploy/compose/sync.yaml` is the scheduled pass
+- `signctl` - operator commands under the `tools` profile
+- `prometheus` - optional metrics scraper under the `metrics` profile
+
+All services use host networking with loopback addresses, so the redirect target
+(`http://127.0.0.1:9000/...`) is reachable by clients on the host and by
+signpostd itself.
+
+```sh
+cd deploy
+cp .env.example .env      # local development credentials
+docker compose up -d --build --wait
+```
+
+Push and pull:
+
+```sh
+mkdir -p /tmp/smoke
+printf 'hello\n' >/tmp/smoke/hello
+printf 'FROM scratch\nCOPY hello /hello\n' >/tmp/smoke/Dockerfile
+docker build -t 127.0.0.1:8080/drycc/smoke:local /tmp/smoke
+docker push 127.0.0.1:8080/drycc/smoke:local
+docker pull 127.0.0.1:8080/drycc/smoke:local
+```
+
+`make test-compose` does the same automatically and also waits for syncd to
+mirror the blobs into RustFS, checks the redirect and lists the backup tag.
+Docker treats `127.0.0.1` as an insecure registry by default; podman needs
+`--tls-verify=false` or an insecure entry in `registries.conf`.
+
+Operator commands:
+
+```sh
+docker compose --profile tools run --rm signctl validate /etc/signpost/routing.yaml
+docker compose --profile tools run --rm signctl list-backup --config /etc/signpost/sync.yaml --repo-prefix drycc/
+docker compose --profile tools run --rm signctl sync-status --config /etc/signpost/sync.yaml sha256:<hex>
+```
+
+Metrics: `docker compose --profile metrics up -d`, then Prometheus at
+`http://127.0.0.1:9091`; signpostd serves `/metrics` on `127.0.0.1:8080` and
+syncd on `127.0.0.1:9190`.
+
+The origin token endpoint is an unsigned stub and the origin registry has no
+authentication; keep the stack on loopback. For GeoIP rules, mount a MaxMind
+directory at `/var/lib/GeoIP` and add the `geoip` block to the routing file.
+
 ## Design Invariants
 
 1. Manifests are never redirected; they are served from the origin.

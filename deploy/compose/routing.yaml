@@ -1,0 +1,42 @@
+# Routing for the local full stack in deploy/docker-compose.yaml.
+#
+# Every address is loopback because the stack runs with host networking, so the
+# same URL is reachable from a client on the host and from signpostd itself.
+# This file is a local demo configuration, not a production one.
+
+info_url: https://github.com/drycc/signpost
+privacy_url: https://www.linuxfoundation.org/privacy
+
+origin:
+  registry: http://127.0.0.1:5000
+  token_url: http://127.0.0.1:5000/token
+  allowed_repository_prefix: "drycc/"
+  signed_url_ttl: 4m
+
+# RustFS serves the bucket by key only; the anonymous policy grants GetObject
+# and nothing else, so a key can be read but the bucket cannot be listed.
+mirrors:
+  rustfs:
+    blob_base: http://127.0.0.1:9000/drycc-blobs/sha256/
+    weight: 100
+
+groups:
+  local:
+    strategy: primary-fallback
+    members: [rustfs]
+
+rules:
+  - match: MATCH
+    target: local
+
+health:
+  interval: 10s
+  timeout: 3s
+  failures: 3
+  recover: 2
+
+probe:
+  ttl_missing: 1m
+  max_missing_entries: 10000
+  breaker_threshold: 5
+  breaker_cooldown: 30s

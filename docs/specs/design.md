@@ -649,6 +649,9 @@ Caddy (443, ACME)  ->  signpostd (127.0.0.1:8080)
 
 - One host. The service handles index traffic only, so a small instance is
   sufficient.
+- `deploy/docker-compose.yaml` runs the same components locally with RustFS as
+  the mirror: it is a development stack with a token stub and an
+  unauthenticated origin, not a production deployment.
 - Separate system users and environment files for `signpostd` and `syncd`.
 - The hostname has a short DNS TTL so a failure can be redirected to the
   previous registry.

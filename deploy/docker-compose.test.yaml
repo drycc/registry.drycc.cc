@@ -1,30 +1,70 @@
-# Integration test dependencies for `make test-integration`.
-# Not used by `make test`, which is hermetic.
-services:
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: testkey
-      MINIO_ROOT_PASSWORD: testsecret
-    ports:
-      - "127.0.0.1:9000:9000"
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 2s
-      timeout: 2s
-      retries: 30
+# Dependencies for `make test-integration`, which needs a local S3-compatible
+# endpoint and nothing else. Not used by `make test`, which is hermetic.
+#
+# The full local stack is deploy/docker-compose.yaml. This file stays minimal on
+# purpose: one object-storage service and the bucket setup.
+#
+#   docker compose -f deploy/docker-compose.test.yaml up -d --wait
+#
+# S3 API: http://127.0.0.1:9100, buckets drycc-blobs-a and drycc-blobs-b with
+# anonymous GetObject only.
 
-  minio-init:
-    image: minio/mc:latest
+name: signpost-test
+
+services:
+  # RustFS runs as 10001 and needs the volume to be owned by that user.
+  rustfs-perms:
+    image: alpine:3
+    network_mode: none
+    user: "0:0"
+    command: ["sh", "-ec", "chown -R 10001:10001 /data"]
+    volumes:
+      - rustfs-data:/data
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
     depends_on:
-      minio:
+      rustfs-perms:
+        condition: service_completed_successfully
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-testkey}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-testsecret}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: warn
+    ports:
+      - "127.0.0.1:9100:9000"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Creates both buckets and grants anonymous GetObject only, so the buckets
+  # are readable by key and cannot be listed.
+  rustfs-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      rustfs:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 testkey testsecret &&
-      mc mb --ignore-existing local/drycc-blobs-a &&
-      mc mb --ignore-existing local/drycc-blobs-b &&
-      mc anonymous set download local/drycc-blobs-a &&
-      mc anonymous set download local/drycc-blobs-b
-      "
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-testkey}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-testsecret}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for bucket in drycc-blobs-a drycc-blobs-b; do
+          aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" 2>/dev/null || \
+            aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$bucket"
+          aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket "$$bucket" --policy "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"PublicReadObjects\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::$$bucket/*\"]}]}"
+        done
+
+volumes:
+  rustfs-data:

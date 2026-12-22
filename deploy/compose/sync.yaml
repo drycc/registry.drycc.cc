@@ -1,0 +1,35 @@
+# Sync worker configuration for the local full stack.
+#
+# The reconcile interval is the scheduled pass that scans the most recent tags
+# and enqueues anything a target does not hold yet. It is short here so the
+# stack visibly mirrors new pushes without a manual trigger.
+#
+# Credentials are not in this file; the target's auth block names the
+# environment variables the container receives from deploy/.env.
+
+queue:
+  path: /var/lib/signpost-sync/queue.db
+
+limits:
+  upload_concurrency: 2
+  origin_qps: 50
+
+origin:
+  registry: http://127.0.0.1:5000
+  token_url: http://127.0.0.1:5000/token
+  allowed_repository_prefix: "drycc/"
+
+reconcile:
+  interval: 1m
+  recent_tags: 20
+
+targets:
+  rustfs:
+    endpoint: http://127.0.0.1:9002
+    region: us-east-1
+    bucket: drycc-blobs
+    prefix: ""
+    path_style: true
+    auth:
+      access_key_env: RUSTFS_ACCESS_KEY
+      secret_key_env: RUSTFS_SECRET_KEY

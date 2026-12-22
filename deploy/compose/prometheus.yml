@@ -1,0 +1,18 @@
+# Scrape configuration for the optional metrics profile.
+#
+# Both services run with host networking, so the scraper reaches them on
+# loopback. signpostd serves /metrics to a direct loopback peer only.
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: signpostd
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+
+  - job_name: syncd
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:9190"]

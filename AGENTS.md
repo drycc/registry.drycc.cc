@@ -36,7 +36,9 @@ signpost/
   internal/sync/          Local task queue, worker, S3 writer
   internal/obs/           slog setup, metrics, trace ids
   configs/                Example configuration (no secrets)
-  deploy/                 Caddyfile, systemd units, integration compose file
+  deploy/                 Caddyfile, systemd units, the local full-stack compose
+                            file with its images and configs, and the integration
+                            compose file
   docs/specs/             Design specification
   docs/plans/             Implementation plans
   test/                   Fixtures and the opt-in external harness
@@ -180,8 +182,9 @@ These are release-blocking. A change that violates one is not merged.
 - Tests are hermetic. Fakes are `httptest` servers and `t.TempDir()` SQLite
   files. Nothing in `make test` reaches the network, a package manager, or a
   real registry.
-- The integration target uses the compose file in `deploy/` and is a separate
-  make target. It never runs as part of `make test`.
+- The integration target is a separate make target and never runs as part of
+  `make test`. The local full-stack smoke (`make test-compose`) needs docker and
+  is manual; it never runs as part of `make test`.
 - The restore target rebuilds a registry from object storage and verifies every
   digest with an independent tool. It is a separate make target, uses the
   object-storage credentials, and is required before release.
@@ -201,7 +204,8 @@ make build-binary       # static binaries for linux/amd64 and linux/arm64 into _
 make test-style         # gofmt check + golangci-lint
 make test-unit          # go test ./... with -race
 make test               # test-style + test-unit
-make test-integration   # compose file; needs docker, not part of `make test`
+make test-integration   # integration tests; not part of `make test`
+make test-compose       # local full stack smoke; needs docker compose
 make test-restore       # restore drill; needs object-storage credentials
 make test-clients       # manual client compatibility matrix
 make test-external      # real-origin checks; skipped without GHCR_PAT
@@ -217,7 +221,7 @@ GitHub Actions, under `.github/workflows/`:
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `test.yml` | push, pull request | style and unit tests, both architectures |
-| `integration.yml` | push, pull request | fake origin and MinIO |
+| `integration.yml` | push, pull request | fake origin |
 | `release.yml` | tag | static binaries and a GitHub release |
 | `restore-drill.yml` | manual, weekly schedule | restore drill with bucket credentials |
 

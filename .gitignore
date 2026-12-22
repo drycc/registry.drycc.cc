@@ -4,3 +4,4 @@ _dist/
 *.db
 *.db-*
 *.mmdb
+deploy/.env

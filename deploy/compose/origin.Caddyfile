@@ -1,0 +1,25 @@
+# The origin front for the local stack: a token endpoint for the registry and a
+# reverse proxy in front of it.
+#
+# registry:2 has no token service, so this answers /token with a fixed,
+# unsigned token. It is a local stand-in that lets docker log in and push
+# through signpostd; it verifies nothing and must never be used outside this
+# stack.
+
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:5000 {
+	bind 127.0.0.1
+	@token path /token /token/*
+	handle @token {
+		header Content-Type application/json
+		respond `{"token":"signpost-local","expires_in":3600}` 200
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:5001
+	}
+}
