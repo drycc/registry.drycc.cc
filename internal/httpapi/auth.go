@@ -44,9 +44,9 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
-	prefix := h.cfg().Origin.AllowedRepositoryPrefix
+	prefixes := h.cfg().Origin.AllowedRepositoryPrefixes
 	for _, scope := range r.URL.Query()["scope"] {
-		if !scopeAllowed(scope, prefix) {
+		if !scopeAllowed(scope, prefixes) {
 			http.Error(w, "scope not allowed", http.StatusForbidden)
 			return
 		}
@@ -74,9 +74,9 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// scopeAllowed accepts only repository scopes under the configured prefix with
+// scopeAllowed accepts only repository scopes under a configured prefix with
 // pull or pull,push actions.
-func scopeAllowed(scope, prefix string) bool {
+func scopeAllowed(scope string, prefixes []string) bool {
 	kind, rest, ok := strings.Cut(scope, ":")
 	if !ok || kind != "repository" {
 		return false
@@ -85,7 +85,7 @@ func scopeAllowed(scope, prefix string) bool {
 	if !ok {
 		return false
 	}
-	if !origin.IsRepositoryAllowed(prefix, repo) {
+	if !origin.IsRepositoryAllowed(prefixes, repo) {
 		return false
 	}
 	return actions == "pull" || actions == "pull,push"

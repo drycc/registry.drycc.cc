@@ -69,9 +69,9 @@ func run(logger *slog.Logger, dryRun bool) error {
 
 	originConfig := func() config.Origin {
 		return config.Origin{
-			Registry:                cfg.Origin.Registry,
-			TokenURL:                cfg.Origin.TokenURL,
-			AllowedRepositoryPrefix: cfg.Origin.AllowedRepositoryPrefix,
+			Registry:                  cfg.Origin.Registry,
+			TokenURL:                  cfg.Origin.TokenURL,
+			AllowedRepositoryPrefixes: cfg.Origin.AllowedRepositoryPrefixes,
 		}
 	}
 	// The sync worker follows the origin's redirect to the signed URL, so it
@@ -92,7 +92,7 @@ func run(logger *slog.Logger, dryRun bool) error {
 	}
 	reconciler := &sync.Reconciler{
 		Worker:     worker,
-		Prefix:     cfg.Origin.AllowedRepositoryPrefix,
+		Prefixes:   cfg.Origin.AllowedRepositoryPrefixes,
 		RecentTags: cfg.Reconcile.RecentTags,
 		Interval:   cfg.Reconcile.Interval,
 		Log:        logger,

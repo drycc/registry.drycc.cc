@@ -100,8 +100,30 @@ func TestIsRepositoryAllowed(t *testing.T) {
 		{"drycc/App", false},
 		{"drycc/a_b/c-d.e", true},
 		{"drycc/a__b", true},
+		{"drycc-addons/addons", false},
 	} {
-		if got := IsRepositoryAllowed("drycc/", tc.repo); got != tc.want {
+		if got := IsRepositoryAllowed([]string{"drycc/"}, tc.repo); got != tc.want {
+			t.Errorf("IsRepositoryAllowed(%q) = %v, want %v", tc.repo, got, tc.want)
+		}
+	}
+}
+
+func TestIsRepositoryAllowedMultiplePrefixes(t *testing.T) {
+	prefixes := []string{"drycc/", "drycc-addons/"}
+	for _, tc := range []struct {
+		repo string
+		want bool
+	}{
+		{"drycc/controller", true},
+		{"drycc-addons/addons", true},
+		{"drycc-addons/charts/workflow", true},
+		{"other/controller", false},
+		{"drycc-addons", false},
+		{"drycc-addons/", false},
+		{"drycc-addons/../other", false},
+		{"", false},
+	} {
+		if got := IsRepositoryAllowed(prefixes, tc.repo); got != tc.want {
 			t.Errorf("IsRepositoryAllowed(%q) = %v, want %v", tc.repo, got, tc.want)
 		}
 	}

@@ -10,7 +10,9 @@ privacy_url: https://www.linuxfoundation.org/privacy
 origin:
   registry: http://127.0.0.1:5000
   token_url: http://127.0.0.1:5000/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes:
+    - drycc/
+    - drycc-addons/
   signed_url_ttl: 4m
 
 # RustFS serves the bucket by key only; the anonymous policy grants GetObject

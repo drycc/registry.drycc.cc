@@ -68,8 +68,8 @@ These are release-blocking. A change that violates one is not merged.
   the queue path and target names through its own environment.
 - The origin token endpoint is taken from configuration and never built from
   request input. A malformed or unexpected upstream is an error, not a rewrite.
-- `/token` forwards only scopes starting with `repository:drycc/` and only the
-  `pull` and `pull,push` actions. Everything else is `403`.
+- `/token` forwards only scopes naming a repository under an allowed repository
+  prefix and only the `pull` and `pull,push` actions. Everything else is `403`.
 - Manifests are never redirected. They are served by `signpostd` from the
   origin.
 - Blob routing never produces `404`. A `404` is only ever the origin's own
@@ -144,9 +144,9 @@ These are release-blocking. A change that violates one is not merged.
   non-empty prefix ends with `/` and has no leading `/`, and the mirror's
   `blob_base` ends with the same `<prefix>sha256/`.
 - The client repository path is the origin path; there is no mapping. Every
-  repository path and every token scope must name a repository under
-  `allowed_repository_prefix`. Anything else is refused, so the service is not
-  an open proxy to the origin.
+  repository path and every token scope must name a repository under one of
+  `allowed_repository_prefixes`. Anything else is refused, so the service is
+  not an open proxy to the origin.
 - Mirrors are artifact agnostic. A Helm chart archive mirrors exactly like an
   image layer; `repo_prefix` is an escape hatch, not the mechanism for charts.
 - Manifests and tag snapshots are mirrored under the same object-storage prefix

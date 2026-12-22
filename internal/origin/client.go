@@ -145,16 +145,27 @@ var repositoryComponent = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*
 // tagPattern is the OCI distribution tag grammar.
 var tagPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
 
-// IsRepositoryAllowed reports whether repo names a repository under the
-// configured prefix. The repository path is passed to the origin verbatim, so
-// it must match the distribution grammar exactly: percent escapes, path
-// traversal, empty segments, trailing slashes and uppercase are refused, which
-// also stops a doubly-encoded dot segment from surviving into the origin URL.
-func IsRepositoryAllowed(prefix, repo string) bool {
-	if !strings.HasPrefix(repo, prefix) || len(repo) <= len(prefix) {
-		return false
+// IsRepositoryAllowed reports whether repo names a repository under one of
+// the configured prefixes. The repository path is passed to the origin
+// verbatim, so it must match the distribution grammar exactly: percent escapes,
+// path traversal, empty segments, trailing slashes and uppercase are refused,
+// which also stops a doubly-encoded dot segment from surviving into the origin
+// URL.
+func IsRepositoryAllowed(prefixes []string, repo string) bool {
+	for _, prefix := range prefixes {
+		if prefix == "" {
+			continue
+		}
+		if strings.HasPrefix(repo, prefix) && len(repo) > len(prefix) &&
+			validRepositoryPath(repo[len(prefix):]) {
+			return true
+		}
 	}
-	for _, segment := range strings.Split(repo[len(prefix):], "/") {
+	return false
+}
+
+func validRepositoryPath(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
 		if !repositoryComponent.MatchString(segment) {
 			return false
 		}

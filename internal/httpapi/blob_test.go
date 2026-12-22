@@ -40,7 +40,7 @@ privacy_url: https://example.org/privacy
 origin:
   registry: %[1]s
   token_url: %[1]s/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
   signed_url_ttl: 4m
 mirrors:
   m1:

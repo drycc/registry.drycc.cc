@@ -18,7 +18,7 @@ func originWithCatalog(f *workerFixture, repos []string, tags map[string][]strin
 	f.origin.tags = tags
 	server := httptest.NewServer(f.origin)
 	return origin.New(func() config.Origin {
-		return config.Origin{Registry: server.URL, TokenURL: server.URL + "/token", AllowedRepositoryPrefix: "drycc/"}
+		return config.Origin{Registry: server.URL, TokenURL: server.URL + "/token", AllowedRepositoryPrefixes: []string{"drycc/"}}
 	}, server.Client())
 }
 
@@ -52,7 +52,7 @@ func TestReconcileEnqueuesOnlyMissingPairs(t *testing.T) {
 
 	reconciler := &Reconciler{
 		Worker:     f.worker,
-		Prefix:     "drycc/",
+		Prefixes:   []string{"drycc/"},
 		RecentTags: 50,
 		Log:        f.worker.Log,
 	}
@@ -87,5 +87,22 @@ func TestReconcileEnqueuesOnlyMissingPairs(t *testing.T) {
 	}
 	if !foundTagged {
 		t.Errorf("no tagged manifest job enqueued: %+v", jobs)
+	}
+}
+
+func TestUnderAnyPrefix(t *testing.T) {
+	prefixes := []string{"drycc/", "drycc-addons/"}
+	for _, tc := range []struct {
+		repo string
+		want bool
+	}{
+		{"drycc/controller", true},
+		{"drycc-addons/addons", true},
+		{"other/controller", false},
+		{"drycc-addons", false},
+	} {
+		if got := underAnyPrefix(prefixes, tc.repo); got != tc.want {
+			t.Errorf("underAnyPrefix(%q) = %v, want %v", tc.repo, got, tc.want)
+		}
 	}
 }

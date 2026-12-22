@@ -247,7 +247,7 @@ func (h *Handler) handleV2(w http.ResponseWriter, r *http.Request) {
 
 	// Upload session creation: POST /v2/<name>/blobs/uploads/
 	if repo, ok := strings.CutSuffix(rest, "/blobs/uploads/"); ok {
-		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefix, repo) {
+		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefixes, repo) {
 			http.NotFound(w, r)
 			return
 		}
@@ -261,7 +261,7 @@ func (h *Handler) handleV2(w http.ResponseWriter, r *http.Request) {
 
 	// Upload session continuation: PATCH|PUT /v2/<name>/blobs/uploads/<id>
 	if repo, id, ok := cutMiddle(rest, "/blobs/uploads/"); ok {
-		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefix, repo) {
+		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefixes, repo) {
 			http.NotFound(w, r)
 			return
 		}
@@ -280,7 +280,7 @@ func (h *Handler) handleV2(w http.ResponseWriter, r *http.Request) {
 
 	// Manifest paths.
 	if repo, ref, ok := cutMiddle(rest, "/manifests/"); ok {
-		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefix, repo) || ref == "" {
+		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefixes, repo) || ref == "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -297,7 +297,7 @@ func (h *Handler) handleV2(w http.ResponseWriter, r *http.Request) {
 
 	// Blob paths.
 	if repo, digest, ok := cutMiddle(rest, "/blobs/"); ok {
-		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefix, repo) || digest == "" {
+		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefixes, repo) || digest == "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -312,7 +312,7 @@ func (h *Handler) handleV2(w http.ResponseWriter, r *http.Request) {
 
 	// Tag listing.
 	if repo, ok := strings.CutSuffix(rest, "/tags/list"); ok {
-		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefix, repo) {
+		if !origin.IsRepositoryAllowed(cfg.Origin.AllowedRepositoryPrefixes, repo) {
 			http.NotFound(w, r)
 			return
 		}

@@ -101,9 +101,9 @@ func newWorkerFixture(t *testing.T) *workerFixture {
 	fake, writer := newFakeS3(t)
 	originClient := origin.New(func() config.Origin {
 		return config.Origin{
-			Registry:                server.URL,
-			TokenURL:                server.URL + "/token",
-			AllowedRepositoryPrefix: "drycc/",
+			Registry:                  server.URL,
+			TokenURL:                  server.URL + "/token",
+			AllowedRepositoryPrefixes: []string{"drycc/"},
 		}
 	}, server.Client())
 
@@ -347,7 +347,7 @@ func TestWorkerRefreshesTokenOn401(t *testing.T) {
 	}))
 	defer server.Close()
 	f.worker.Origin = origin.New(func() config.Origin {
-		return config.Origin{Registry: server.URL, TokenURL: server.URL + "/token", AllowedRepositoryPrefix: "drycc/"}
+		return config.Origin{Registry: server.URL, TokenURL: server.URL + "/token", AllowedRepositoryPrefixes: []string{"drycc/"}}
 	}, server.Client())
 
 	if err := f.queue.Enqueue(ctx, layerDigest, "drycc/app", "t1", PriorityNormal); err != nil {

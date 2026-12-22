@@ -75,7 +75,7 @@ privacy_url: https://example.org/privacy
 origin:
   registry: %s
   token_url: %s/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
 mirrors: {}
 groups: {}
 rules:

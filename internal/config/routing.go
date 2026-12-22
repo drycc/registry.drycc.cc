@@ -34,10 +34,10 @@ const MaxSignedURLTTL = 4 * time.Minute
 
 // Origin is the authoritative registry configuration.
 type Origin struct {
-	Registry                string        `yaml:"registry"`
-	TokenURL                string        `yaml:"token_url"`
-	AllowedRepositoryPrefix string        `yaml:"allowed_repository_prefix"`
-	SignedURLTTL            time.Duration `yaml:"signed_url_ttl"`
+	Registry                  string        `yaml:"registry"`
+	TokenURL                  string        `yaml:"token_url"`
+	AllowedRepositoryPrefixes []string      `yaml:"allowed_repository_prefixes"`
+	SignedURLTTL              time.Duration `yaml:"signed_url_ttl"`
 }
 
 // Mirror is one object-storage endpoint that serves blobs by digest.
@@ -294,8 +294,8 @@ func (r *Routing) Validate() error {
 	if err := checkURL(r.Origin.TokenURL); err != nil {
 		add("origin.token_url: %v", err)
 	}
-	if err := checkRepositoryPrefix(r.Origin.AllowedRepositoryPrefix); err != nil {
-		add("origin.allowed_repository_prefix: %v", err)
+	if err := checkRepositoryPrefixes(r.Origin.AllowedRepositoryPrefixes); err != nil {
+		add("origin.allowed_repository_prefixes: %v", err)
 	}
 	if r.Origin.SignedURLTTL < 0 {
 		add("origin.signed_url_ttl: must not be negative")
@@ -461,9 +461,14 @@ func (r *Routing) Match(ctx context.Context, ip netip.Addr, repo string) (group,
 	return r.decider.Match(ctx, ip, repo)
 }
 
-// AllowedRepository reports whether repo is under the configured prefix.
+// AllowedRepository reports whether repo is under a configured prefix.
 func (r *Routing) AllowedRepository(repo string) bool {
-	return strings.HasPrefix(repo, r.Origin.AllowedRepositoryPrefix)
+	for _, prefix := range r.Origin.AllowedRepositoryPrefixes {
+		if strings.HasPrefix(repo, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Members returns the group's mirrors in the order the strategy puts them for
@@ -516,6 +521,18 @@ func checkURL(raw string) error {
 	}
 	if u.Host == "" {
 		return fmt.Errorf("must include a host")
+	}
+	return nil
+}
+
+func checkRepositoryPrefixes(prefixes []string) error {
+	if len(prefixes) == 0 {
+		return fmt.Errorf("must not be empty")
+	}
+	for i, prefix := range prefixes {
+		if err := checkRepositoryPrefix(prefix); err != nil {
+			return fmt.Errorf("[%d]: %w", i, err)
+		}
 	}
 	return nil
 }

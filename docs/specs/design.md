@@ -111,9 +111,9 @@ Operator CLI: `validate`, `explain`, `sync-status`, `restore`.
 ### 5.0 Repository prefix enforcement
 
 The client-facing repository path is the origin path. No mapping is applied.
-Every repository path and every token scope must name a repository under
-`allowed_repository_prefix`; anything else is refused with `404`, so the service
-cannot be used as an open proxy to the origin.
+Every repository path and every token scope must name a repository under one of
+`allowed_repository_prefixes`; anything else is refused with `404`, so the
+service cannot be used as an open proxy to the origin.
 
 ### 5.1 Token passthrough
 
@@ -133,8 +133,8 @@ Constraints:
 
 - The origin token URL comes from configuration and is never built from request
   input.
-- `scope` must name a repository under `allowed_repository_prefix`; actions are
-  limited to `pull` and `pull,push`. Anything else is `403`.
+- `scope` must name a repository under one of `allowed_repository_prefixes`;
+  actions are limited to `pull` and `pull,push`. Anything else is `403`.
 - `/token` is rate limited per client address.
 - `Authorization` is never written to logs.
 
@@ -328,7 +328,9 @@ privacy_url: https://www.linuxfoundation.org/privacy
 origin:
   registry: https://ghcr.io
   token_url: https://ghcr.io/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes:
+    - drycc/
+    - drycc-addons/
   signed_url_ttl: 4m
 
 mirrors:

@@ -15,9 +15,9 @@ import (
 
 // SyncOrigin is the origin as the sync worker reads it.
 type SyncOrigin struct {
-	Registry                string `yaml:"registry"`
-	TokenURL                string `yaml:"token_url"`
-	AllowedRepositoryPrefix string `yaml:"allowed_repository_prefix"`
+	Registry                  string   `yaml:"registry"`
+	TokenURL                  string   `yaml:"token_url"`
+	AllowedRepositoryPrefixes []string `yaml:"allowed_repository_prefixes"`
 }
 
 // QueueConfig names the local SQLite queue file.
@@ -189,8 +189,8 @@ func (s *Sync) Validate() error {
 	if err := checkURL(s.Origin.TokenURL); err != nil {
 		add("origin.token_url: %v", err)
 	}
-	if err := checkRepositoryPrefix(s.Origin.AllowedRepositoryPrefix); err != nil {
-		add("origin.allowed_repository_prefix: %v", err)
+	if err := checkRepositoryPrefixes(s.Origin.AllowedRepositoryPrefixes); err != nil {
+		add("origin.allowed_repository_prefixes: %v", err)
 	}
 	if s.Reconcile.Interval <= 0 {
 		add("reconcile.interval: must be positive")

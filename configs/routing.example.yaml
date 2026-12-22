@@ -14,9 +14,11 @@ origin:
   # Upstream token endpoint comes from configuration only, never from a request.
   token_url: https://ghcr.io/token
   # Every repository path and every token scope must name a repository under
-  # this prefix. Anything else is refused; the service is not a general proxy
-  # to the origin.
-  allowed_repository_prefix: "drycc/"
+  # one of these prefixes. Anything else is refused; the service is not a
+  # general proxy to the origin.
+  allowed_repository_prefixes:
+    - drycc/
+    - drycc-addons/
   # The origin's signed blob URL expires quickly; keep this below that lifetime.
   signed_url_ttl: 4m
 

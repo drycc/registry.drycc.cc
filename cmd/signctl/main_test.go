@@ -14,7 +14,7 @@ privacy_url: https://example.org/privacy
 origin:
   registry: https://ghcr.io
   token_url: https://ghcr.io/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
 mirrors:
   aliyun_cn:
     blob_base: https://ali.example/sha256/

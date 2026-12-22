@@ -15,7 +15,7 @@ import (
 // prefix and enqueues anything missing from any target.
 type Reconciler struct {
 	Worker     *Worker
-	Prefix     string
+	Prefixes   []string
 	RecentTags int
 	Interval   time.Duration
 	Log        *slog.Logger
@@ -57,7 +57,7 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	}
 	targets := r.Worker.TargetNames()
 	for _, repo := range repos {
-		if !strings.HasPrefix(repo, r.Prefix) {
+		if !underAnyPrefix(r.Prefixes, repo) {
 			continue
 		}
 		if err := r.reconcileRepo(ctx, repo, recent, targets); err != nil {
@@ -65,6 +65,16 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// underAnyPrefix reports whether repo starts with one of prefixes.
+func underAnyPrefix(prefixes []string, repo string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(repo, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // repositories prefers the origin catalog and falls back to the repositories

@@ -17,7 +17,7 @@ privacy_url: https://example.org/privacy
 origin:
   registry: https://ghcr.io
   token_url: https://ghcr.io/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
 mirrors:
   a:
     blob_base: https://a.example/sha256/
@@ -100,11 +100,19 @@ func TestUnknownRuleTargetRejected(t *testing.T) {
 	}
 }
 
-func TestEmptyRepositoryPrefixRejected(t *testing.T) {
-	bad := strings.Replace(minimalRouting, `allowed_repository_prefix: "drycc/"`, `allowed_repository_prefix: ""`, 1)
+func TestEmptyRepositoryPrefixesRejected(t *testing.T) {
+	bad := strings.Replace(minimalRouting, `allowed_repository_prefixes: ["drycc/"]`, `allowed_repository_prefixes: []`, 1)
 	_, err := ParseRouting([]byte(bad))
-	if err == nil || !strings.Contains(err.Error(), "allowed_repository_prefix") {
+	if err == nil || !strings.Contains(err.Error(), "allowed_repository_prefixes") {
 		t.Fatalf("error = %v, want empty prefix rejection", err)
+	}
+}
+
+func TestRepositoryPrefixMustEndWithSlash(t *testing.T) {
+	bad := strings.Replace(minimalRouting, `allowed_repository_prefixes: ["drycc/"]`, `allowed_repository_prefixes: ["drycc"]`, 1)
+	_, err := ParseRouting([]byte(bad))
+	if err == nil || !strings.Contains(err.Error(), "allowed_repository_prefixes") {
+		t.Fatalf("error = %v, want trailing slash rejection", err)
 	}
 }
 
@@ -152,6 +160,23 @@ func TestMembersOrder(t *testing.T) {
 	}
 }
 
+func TestAllowedRepositoryMultiplePrefixes(t *testing.T) {
+	withAddons := strings.Replace(minimalRouting,
+		`allowed_repository_prefixes: ["drycc/"]`,
+		"allowed_repository_prefixes: [\"drycc/\", \"drycc-addons/\"]", 1)
+	r, err := ParseRouting([]byte(withAddons))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if !r.AllowedRepository("drycc/controller") || !r.AllowedRepository("drycc-addons/addons") {
+		t.Error("both configured prefixes should be allowed")
+	}
+	if r.AllowedRepository("other/controller") {
+		t.Error("other/controller should be refused")
+	}
+}
+
 func TestAllowedRepository(t *testing.T) {
 	r, err := ParseRouting([]byte(minimalRouting))
 	if err != nil {
@@ -160,6 +185,9 @@ func TestAllowedRepository(t *testing.T) {
 	defer func() { _ = r.Close() }()
 	if !r.AllowedRepository("drycc/controller") {
 		t.Error("drycc/controller should be allowed")
+	}
+	if r.AllowedRepository("drycc-addons/addons") {
+		t.Error("drycc-addons/addons should be refused by a single-prefix configuration")
 	}
 	if r.AllowedRepository("other/controller") {
 		t.Error("other/controller should be refused")

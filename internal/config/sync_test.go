@@ -12,7 +12,7 @@ queue:
 origin:
   registry: http://127.0.0.1:5000
   token_url: http://127.0.0.1:5000/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
 targets:
   t1:
     endpoint: http://127.0.0.1:9002
@@ -97,7 +97,7 @@ queue:
 origin:
   registry: http://127.0.0.1:5000
   token_url: http://127.0.0.1:5000/token
-  allowed_repository_prefix: "drycc/"
+  allowed_repository_prefixes: ["drycc/"]
 targets:
   t1:
     endpoint: http://127.0.0.1:9002
