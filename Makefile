@@ -3,11 +3,11 @@ BIN := bin
 
 .PHONY: build build-binary test test-style test-unit test-integration test-restore test-clients test-external clean
 
-build: $(BIN)/distributiond $(BIN)/syncd $(BIN)/distctl
-
-$(BIN)/%:
+build:
 	@mkdir -p $(BIN)
-	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/$*
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/distributiond ./cmd/distributiond
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/syncd ./cmd/syncd
+	CGO_ENABLED=0 $(GO) build -o $(BIN)/distctl ./cmd/distctl
 
 build-binary:
 	@mkdir -p _dist
