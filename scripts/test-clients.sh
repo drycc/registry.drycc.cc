@@ -4,7 +4,7 @@
 # reported as SKIP otherwise; no row is reported as passing without a run.
 #
 # Required environment:
-#   REGISTRY   host clients push to and pull from, for example registry.drycc.cc
+#   REGISTRY   host clients push to and pull from, for example registry.drycc.dev
 #   REPO       repository path under the allowed prefix, for example drycc/test
 # Optional:
 #   TAG        tag used for the test image (default client-matrix)

@@ -5,7 +5,7 @@ authoritative registry, serves manifests from it, and redirects
 content-addressed blob requests to object-storage mirrors. It never stores
 image bytes.
 
-Drycc runs it as `registry.drycc.cc`. You can run it for your own hostname.
+Drycc runs it as `registry.drycc.dev`. You can run it for your own hostname.
 
 - Users and CI keep using the same hostname; no address changes.
 - Image bytes are carried by the origin registry and by object-storage mirrors,
@@ -148,7 +148,7 @@ directory at `/var/lib/GeoIP` and add the `geoip` block to the routing file.
 
 ## Stability
 
-`registry.drycc.cc` is a community-maintained free service with **no uptime
+`registry.drycc.dev` is a community-maintained free service with **no uptime
 SLA**. Beyond serving an OCI Distribution compliant interface, backends, IP
 addresses, and endpoints may change at any time to keep the service
 sustainable.

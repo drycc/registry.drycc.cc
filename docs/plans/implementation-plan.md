@@ -170,9 +170,9 @@ mismatch is logged.
 **External check (manual, not part of `make test`)**
 
 ```sh
-docker login registry.drycc.cc -u drycc -p "$GHCR_PAT"
-docker tag alpine:3.20 registry.drycc.cc/drycc/test:dev
-docker push registry.drycc.cc/drycc/test:dev
+docker login registry.drycc.dev -u drycc -p "$GHCR_PAT"
+docker tag alpine:3.20 registry.drycc.dev/drycc/test:dev
+docker push registry.drycc.dev/drycc/test:dev
 crane digest ghcr.io/drycc/test:dev      # must equal the pushed digest
 ```
 
@@ -256,7 +256,7 @@ and that no branch returns `404`.
 
 **Verification**: after the push in T1.2, `docker pull` through the redirector
 succeeds and the process's outbound byte counter stays within the manifest
-budget. Do the same for `helm pull oci://registry.drycc.cc/drycc/charts/workflow`,
+budget. Do the same for `helm pull oci://registry.drycc.dev/drycc/charts/workflow`,
 whose chart archive is a mirrored blob. Record the measured counters in the
 change description.
 

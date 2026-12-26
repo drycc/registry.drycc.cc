@@ -17,7 +17,7 @@ func testClient(registry, tokenURL string) *Client {
 func TestTokenURLRewritesServiceOnly(t *testing.T) {
 	c := testClient("https://ghcr.io", "https://ghcr.io/token")
 	got, err := c.TokenURL(url.Values{
-		"service": {"registry.drycc.cc"},
+		"service": {"registry.drycc.dev"},
 		"scope":   {"repository:drycc/controller:pull"},
 		"account": {"someone"},
 	})

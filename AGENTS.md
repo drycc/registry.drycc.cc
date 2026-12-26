@@ -14,7 +14,7 @@ path to an authoritative registry, serves manifests from it, and redirects
 content-addressed blob requests to object-storage mirrors. It never stores
 image bytes itself.
 
-Drycc runs it as `registry.drycc.cc`. Anyone can run it for their own hostname.
+Drycc runs it as `registry.drycc.dev`. Anyone can run it for their own hostname.
 
 ## Project Structure
 

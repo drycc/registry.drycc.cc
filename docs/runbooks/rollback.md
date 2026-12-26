@@ -15,7 +15,7 @@ way, the fastest safe action is to send clients straight to the origin.
 
 ## 2. Repoint DNS
 
-The hostname (`registry.drycc.cc`) has a short TTL so this is a minutes-scale
+The hostname (`registry.drycc.dev`) has a short TTL so this is a minutes-scale
 action.
 
 1. Set the hostname's A/AAAA record to the origin registry
@@ -23,8 +23,8 @@ action.
 2. Wait for the TTL to expire and confirm with a client outside the affected
    network:
    ```sh
-   dig +short registry.drycc.cc
-   crane digest registry.drycc.cc/drycc/controller:latest
+   dig +short registry.drycc.dev
+   crane digest registry.drycc.dev/drycc/controller:latest
    ```
 3. Clients that pin the old address fail until their resolver refreshes; there
    is no way to accelerate that, so the TTL is the control.

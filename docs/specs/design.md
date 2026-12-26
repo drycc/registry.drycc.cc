@@ -10,7 +10,7 @@ Related: `docs/plans/implementation-plan.md`, `AGENTS.md`
 `signpost` is an OCI distribution index and redirector: it proxies the write
 path to an authoritative registry, serves manifests from that registry, and
 redirects content-addressed blob requests to object-storage mirrors. It never
-stores image bytes. Drycc runs it as `registry.drycc.cc`.
+stores image bytes. Drycc runs it as `registry.drycc.dev`.
 
 Requirements:
 
@@ -33,7 +33,7 @@ writes during a push.
 |---|---|
 | origin | The single authoritative registry. Owns pushes, manifests, tag lists, and the token endpoint. |
 | mirror | An object-storage endpoint that serves blob bytes by digest. No token, no signature, permanent URL. |
-| redirector | The `signpostd` process behind `registry.drycc.cc`. |
+| redirector | The `signpostd` process behind `registry.drycc.dev`. |
 | sync worker | The `syncd` process that copies blobs from the origin to mirrors. |
 | probe | `HEAD <blob_base><hex>` against a mirror. |
 | group | An ordered candidate set of mirrors plus the origin. |
@@ -45,7 +45,7 @@ writes during a push.
 
 ```
                          +----------------------------------------------+
- docker push ----------->|  registry.drycc.cc  (Caddy -> signpostd)     |
+ docker push ----------->|  registry.drycc.dev  (Caddy -> signpostd)     |
  docker pull ----------->|                                              |
                          |  /token         -> origin token endpoint      |
                          |  /v2/ writes    -> streamed proxy to origin   |
@@ -121,10 +121,10 @@ The origin is the only authority, so `signpostd` issues no tokens.
 
 ```
 client  GET /v2/
-        <- 401 WWW-Authenticate: Bearer realm="https://registry.drycc.cc/token",
-                                 service="registry.drycc.cc",
+        <- 401 WWW-Authenticate: Bearer realm="https://registry.drycc.dev/token",
+                                 service="registry.drycc.dev",
                                  scope="repository:drycc/controller:pull"
-client  GET /token?service=registry.drycc.cc&scope=...
+client  GET /token?service=registry.drycc.dev&scope=...
         -> signpostd rewrites service to the origin service, forwards the
            client Authorization header, and returns the origin response
 ```
